@@ -10,7 +10,7 @@ import numpy as np
 
 _PI2 = float(np.pi ** 2)
 
-# is P is a static argument, use @partial(jit, static_argnames=["P"])
+# P is a static argument, use @partial(jit, static_argnames=["P"])
 #@partial(jax.jit, static_argnames=["nn"])
 #@jax.jit
 def f_mpr(r, v, P):
@@ -68,7 +68,7 @@ def do_bold_step(r_in, s, f, ftilde, vtilde, qtilde, v, q, dtt, P):
     """balloon windkessel model
     r_in: averge firing rate form the Montbriò model (mpr)
     s: vasoactive signal (s[0] is current, s[1] is next)
-    f: blood inf low
+    f: blood inflow
     f_tilde, v_tilde, q_tilde: log transformed versions of f,v,q for numerical stability
     dtt: time step
     P: parameters (k: decay rate of f, 

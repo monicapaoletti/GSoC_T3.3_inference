@@ -800,8 +800,8 @@ def fig_accuracy_vs_cost(df, out_png, G=None):
     # with the main-text figure. Left to autoscale, each page would rescale to its own
     # cells and a reader paging through the supplement would compare positions that are
     # not comparable -- the whole point of this figure being positional.
-    xlim = (float(d["runtime_sec"].min()) / 1e3 * 0.6,
-            float(d["runtime_sec"].max()) / 1e3 * 1.7)
+    xlim = (float(d["runtime_sec"].min()) / 60.0 * 0.6,
+            float(d["runtime_sec"].max()) / 60.0 * 1.7)
     ylim = (float(d["abs_err"].min()) * 0.5, float(d["abs_err"].max()) * 2.0)
     if G is not None:
         d = d[np.isclose(d["G_true"].astype(float), float(G))]
@@ -816,11 +816,18 @@ def fig_accuracy_vs_cost(df, out_png, G=None):
     # points, so shrinking the figure and printing it at the same width makes the text
     # relatively LARGER -- which is what these need, since the supplement prints two of
     # them side by side at half the text width.
-    fig, axes = _facet_axes(2, 2, size=(4.1, 3.5) if G is not None else (5.2, 4.1))
+    # The grid follows the combos that SURVIVED the emptiness filter, rather than always
+    # being 2x2. A GPU-only campaign (the whole n=88 matrix runs --gpu_only, because a CPU
+    # arm at 88 nodes would bottleneck every cell) leaves only the two GPU panels, and a
+    # fixed 2x2 then drew an invisible CPU row underneath -- which label_outer() still
+    # treated as the bottom row, so it stripped the x tick labels and the axis title off
+    # the panels that actually had data. Four combos still give exactly the old 2x2.
+    _nrow, _ncol = (2, 2) if len(combos) > 2 else (1, max(len(combos), 1))
+    fig, axes = _facet_axes(_nrow, _ncol, size=(4.1, 3.5) if G is not None else (5.2, 4.1))
     for ax, (stat, plat) in zip(axes, combos):
         sub = d[(d["which_stat"] == stat) & (d["platform"] == plat)]
         # Samplers whose cost is set by the same budget land on the SAME wall-clock: on
-        # FC/GPU smc_abc, smc_lik and smc_abc_demc all sit at ~0.7 ks and three of them
+        # FC/GPU smc_abc, smc_lik and smc_abc_demc all sit at ~12 min and three of them
         # vanished under the fourth. Nudge each by a fixed multiplicative step -- the axis
         # is log, so a multiplicative offset is the constant-width one. ~3% is far below
         # any cost difference being claimed (the panels span two orders of magnitude), and
@@ -837,7 +844,7 @@ def fig_accuracy_vs_cost(df, out_png, G=None):
                 st = _backend_style(fw, plat)
                 st = {k: (c if v is None else v) for k, v in st.items()}
                 lab = _series_label(samp, fw)
-                x = gg["runtime_sec"].astype(float) / 1e3 * fac
+                x = gg["runtime_sec"].astype(float) / 60.0 * fac
                 y = gg["abs_err"].astype(float)
                 ax.plot(x, y, linestyle="none", color=c,
                         alpha=0.45 if faded else 0.9,
@@ -918,7 +925,14 @@ def fig_calibration(df, out_png, G=None):
     combos = [c for c in combos
               if not d[(d["which_stat"] == c[0]) & (d["platform"] == c[1])].empty]
     # Compact canvas for the per-coupling copies -- see fig_accuracy_vs_cost.
-    fig, axes = _facet_axes(2, 2, size=(4.1, 3.5) if G is not None else (5.2, 4.1))
+    # The grid follows the combos that SURVIVED the emptiness filter, rather than always
+    # being 2x2. A GPU-only campaign (the whole n=88 matrix runs --gpu_only, because a CPU
+    # arm at 88 nodes would bottleneck every cell) leaves only the two GPU panels, and a
+    # fixed 2x2 then drew an invisible CPU row underneath -- which label_outer() still
+    # treated as the bottom row, so it stripped the x tick labels and the axis title off
+    # the panels that actually had data. Four combos still give exactly the old 2x2.
+    _nrow, _ncol = (2, 2) if len(combos) > 2 else (1, max(len(combos), 1))
+    fig, axes = _facet_axes(_nrow, _ncol, size=(4.1, 3.5) if G is not None else (5.2, 4.1))
     for ax, (stat, plat) in zip(axes, combos):
         sub = d[(d["which_stat"] == stat) & (d["platform"] == plat)]
         ax.plot([lo, hi], [lo, hi], "-", color="#999999", lw=1.2, zorder=1)
@@ -1366,13 +1380,31 @@ def fig_sbc_2d(results_dirs, out_png, out_tex=None, conf=0.95):
     print(f"wrote {out_png} ({len(rows)} series, L={L}, band=+/-{band:.3f})")
 
     if out_tex and rows:
+        # The verdict sentence is DERIVED, never written by hand. It used to assert
+        # "calibrated in G throughout, while |eta| is rejected in three of the four
+        # combinations" -- true of the 2026-09-09 run, and flatly contradicted by its own
+        # numbers once the eta prior was fixed and every p rose above 0.05. A caption that
+        # can disagree with the table beneath it is worse than no caption.
+        _rej = [x for x in rows if x["ks_p"] <= 0.05]
+        _byp = {}
+        for x in _rej:
+            _byp[x["param"]] = _byp.get(x["param"], 0) + 1
+        if not _rej:
+            _verdict = (r"no rank distribution departs detectably from uniformity in "
+                        r"either parameter")
+        elif len(_byp) == 1:
+            _nm = r"$G$" if "G" in _byp else r"$|\eta|$"
+            _verdict = (rf"the ranks are uniform except in {_nm}, rejected in "
+                        rf"{_byp[list(_byp)[0]]} of {len(rows) // max(len(_byp), 1)} "
+                        rf"combinations")
+        else:
+            _verdict = (rf"{len(_rej)} of {len(rows)} rank distributions are rejected "
+                        rf"at the 5\% level")
         lines = [r"\begin{table}[t]\centering",
                  rf"\caption{{Two-dimensional simulation-based calibration. $L={L}$ "
                  rf"replicates per sampler and feature, with both $G^\star$ and "
                  rf"$|\eta^\star|$ drawn from the priors the inference fits. Ranks are "
-                 rf"recorded per parameter: the joint posterior is calibrated in $G$ "
-                 rf"throughout, while $|\eta|$ is rejected in three of the four "
-                 rf"combinations.}}",
+                 rf"recorded per parameter: {_verdict}.}}",
                  r"\label{tab:sbc2d}\small", r"\begin{tabular}{llrrr}", r"\toprule",
                  r"Parameter & Sampler (feature) & $L$ & KS $D$ & $p$ \\", r"\midrule"]
         for key, ttl in (("G", r"$G$"), ("eta_mag", r"$|\eta|$")):
@@ -1384,12 +1416,17 @@ def fig_sbc_2d(results_dirs, out_png, out_tex=None, conf=0.95):
         # itself on one line and stretched the tabular past the right margin -- and did it
         # silently, because the tabular simply grows rather than overfilling an hbox.
         # _provisional_note already had it right; this one did not.
-        lines += [r"\bottomrule", r"\\[2pt]",
-                  r"\multicolumn{5}{p{0.95\linewidth}}{\footnotesize $^{\dagger}$rejected "
-                  r"at the 5\% level. Eight tests at $\alpha=0.05$ would give "
-                  r"$\approx0.4$ false rejections by chance; all three fall on the same "
-                  r"parameter.}\\",
-                  r"\end{tabular}", r"\end{table}"]
+        lines += [r"\bottomrule"]
+        # The dagger note only belongs under a table that HAS daggers, and its
+        # multiple-comparison arithmetic has to count the tests actually run.
+        if _rej:
+            _ntest = len(rows)
+            lines += [r"\\[2pt]",
+                      rf"\multicolumn{{5}}{{p{{0.95\linewidth}}}}{{\footnotesize "
+                      rf"$^{{\dagger}}$rejected at the 5\% level. {_ntest} tests at "
+                      rf"$\alpha=0.05$ would give $\approx{0.05 * _ntest:.1f}$ false "
+                      rf"rejections by chance.}}\\"]
+        lines += [r"\end{tabular}", r"\end{table}"]
         with open(out_tex, "w") as fh:
             fh.write("\n".join(lines) + "\n")
         print(f"wrote {out_tex}")
