@@ -27,7 +27,7 @@ import arviz as az
 import numpyro as npr
 from numpyro import plate
 import numpyro.distributions as dist
-from numpyro.infer import MCMC, NUTS, HMC, Predictive, init_to_value#, Pathfinder
+from numpyro.infer import MCMC, NUTS, HMC, HMCECS, Predictive, init_to_value#, Pathfinder
 import blackjax
 from blackjax.sgmcmc.gradients import grad_estimator
 from numpyro.infer.util import initialize_model
