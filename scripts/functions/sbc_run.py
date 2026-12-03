@@ -96,26 +96,35 @@ def parse_args():
                         "and ranks files here.")
     p.add_argument("--abc_n_noise", type=int, default=1,
                    help="noise draws per particle with --abc_fresh_noise.")
-    # --- NUTS/HMC pass-through (sampler in {nuts, hmc} only; ignored for smc_*/rwmh/demc) ---
+    # --- NUTS/HMC/HMCECS pass-through (ignored for smc_*/rwmh/demc) ---
     p.add_argument("--n_chains", type=int, default=32,
-                   help="nuts/hmc: vectorized chain count (same vmap-batching principle "
-                        "as the SMC particle axis).")
+                   help="nuts/hmc/hmcecs: vectorized chain count (same vmap-batching "
+                        "principle as the SMC particle axis; forced sequential under "
+                        "hmcecs, see --chain_method).")
     p.add_argument("--n_warmup", type=int, default=500)
     p.add_argument("--n_samples", type=int, default=500)
-    p.add_argument("--max_tree_depth", type=int, default=10, help="nuts only.")
+    p.add_argument("--max_tree_depth", type=int, default=10, help="nuts/hmcecs only.")
     p.add_argument("--hmc_num_steps", type=int, default=10, help="hmc only (fixed trajectory).")
     p.add_argument("--fixed_step_size", type=float, default=None,
-                   help="nuts/hmc: floor the step size and disable adaptation.")
+                   help="nuts/hmc/hmcecs: floor the step size and disable adaptation.")
     p.add_argument("--target_accept", type=float, default=0.8)
     p.add_argument("--chain_method", default="vectorized",
-                   choices=["parallel", "vectorized", "sequential"])
+                   choices=["parallel", "vectorized", "sequential"],
+                   help="nuts/hmc only; hmcecs always forces 'sequential' regardless of "
+                        "this flag (HMCECS's Gibbs state init is not vmap-compatible, "
+                        "verified 2026-12-03 against NumPyro 0.19).")
     p.add_argument("--grad_method", default=None, choices=[None, "fd", "autodiff"],
-                   help="nuts/hmc: forwarded as-is; omit to use the inner script's own "
-                        "default (autodiff as of 2026-12-03).")
+                   help="nuts/hmc/hmcecs: forwarded as-is; omit to use the inner script's "
+                        "own default (autodiff as of 2026-12-03).")
     p.add_argument("--fc_eps", type=float, default=None,
-                   help="nuts/hmc: forwarded if given; auto-set to 1e-6 for FCD when left "
-                        "unset, since the windowed-corrcoef gradient is NaN at the package "
-                        "default fc_eps=0 whenever a window has near-zero variance.")
+                   help="nuts/hmc/hmcecs: forwarded if given; auto-set to 1e-6 for FCD "
+                        "when left unset, since the windowed-corrcoef gradient is NaN at "
+                        "the package default fc_eps=0 whenever a window has near-zero "
+                        "variance.")
+    p.add_argument("--subsample_size", type=int, default=None,
+                   help="hmcecs only: required. How many of the FC/FCD components to "
+                        "score per Gibbs step.")
+    p.add_argument("--num_blocks", type=int, default=4, help="hmcecs only.")
     p.add_argument("--dry_run", action="store_true",
                    help="print the replicate commands and the prior draws, run nothing")
     return p.parse_args()
@@ -201,14 +210,19 @@ def run_replicate(i, G, a, eta=None):
         cmd += ["--std_ref_G", str(a.std_ref_G)]
     if a.abc_fresh_noise:
         cmd += ["--abc_fresh_noise", "--abc_n_noise", str(a.abc_n_noise)]
-    if a.sampler in ("nuts", "hmc"):
-        cmd += ["--chain_method", a.chain_method,
+    if a.sampler in ("nuts", "hmc", "hmcecs"):
+        chain_method = "sequential" if a.sampler == "hmcecs" else a.chain_method
+        cmd += ["--chain_method", chain_method,
                 "--n_chains", str(a.n_chains), "--n_warmup", str(a.n_warmup),
                 "--n_samples", str(a.n_samples), "--target_accept", str(a.target_accept)]
-        if a.sampler == "nuts":
+        if a.sampler in ("nuts", "hmcecs"):
             cmd += ["--max_tree_depth", str(a.max_tree_depth)]
         else:
             cmd += ["--hmc_num_steps", str(a.hmc_num_steps)]
+        if a.sampler == "hmcecs":
+            if a.subsample_size is None:
+                raise SystemExit("--sampler hmcecs requires --subsample_size")
+            cmd += ["--subsample_size", str(a.subsample_size), "--num_blocks", str(a.num_blocks)]
         if a.fixed_step_size is not None:
             cmd += ["--fixed_step_size", str(a.fixed_step_size)]
         if a.grad_method is not None:
