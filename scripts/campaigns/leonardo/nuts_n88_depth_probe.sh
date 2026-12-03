@@ -27,7 +27,13 @@ mapfile -t FLAGS < <(leo_sbatch_flags)
 
 MODEL="--SC_type data --fast_bold --cut 10 --tr 1 --t_end 30000 --seed 42 --which_stat $STAT"
 EPS=""; [ "$STAT" = "FCD" ] && EPS="--fc_eps 1e-6"
-BUDGET="--n_chains 32 --n_warmup 50 --n_samples 50 --grad_method autodiff --chain_method vectorized"
+# n_chains=4, not 32: reverse-mode autodiff at 88 nodes/t_end=30000/grad_horizon=0 (full,
+# untruncated -- truncating it zeros the gradient instead of taming it, so that is not a
+# usable knob) needs ~2.6 GB/chain for the stored backward-pass trajectory. 32 chains
+# OOM'd at ~83 GB (verified on Leonardo, 2026-12-03, all 5 configs failed identically);
+# 4 chains should need ~10 GB. NCHAINS= overrides if this guess is still wrong.
+NCHAINS="${NCHAINS:-4}"
+BUDGET="--n_chains $NCHAINS --n_warmup 50 --n_samples 50 --grad_method autodiff --chain_method vectorized"
 
 submit () {          # submit <name> <hours> <extra mpr_jax_numpyro.py args...>
   local name="$1" hours="$2"; shift 2
