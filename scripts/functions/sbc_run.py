@@ -96,6 +96,26 @@ def parse_args():
                         "and ranks files here.")
     p.add_argument("--abc_n_noise", type=int, default=1,
                    help="noise draws per particle with --abc_fresh_noise.")
+    # --- NUTS/HMC pass-through (sampler in {nuts, hmc} only; ignored for smc_*/rwmh/demc) ---
+    p.add_argument("--n_chains", type=int, default=32,
+                   help="nuts/hmc: vectorized chain count (same vmap-batching principle "
+                        "as the SMC particle axis).")
+    p.add_argument("--n_warmup", type=int, default=500)
+    p.add_argument("--n_samples", type=int, default=500)
+    p.add_argument("--max_tree_depth", type=int, default=10, help="nuts only.")
+    p.add_argument("--hmc_num_steps", type=int, default=10, help="hmc only (fixed trajectory).")
+    p.add_argument("--fixed_step_size", type=float, default=None,
+                   help="nuts/hmc: floor the step size and disable adaptation.")
+    p.add_argument("--target_accept", type=float, default=0.8)
+    p.add_argument("--chain_method", default="vectorized",
+                   choices=["parallel", "vectorized", "sequential"])
+    p.add_argument("--grad_method", default=None, choices=[None, "fd", "autodiff"],
+                   help="nuts/hmc: forwarded as-is; omit to use the inner script's own "
+                        "default (autodiff as of 2026-12-03).")
+    p.add_argument("--fc_eps", type=float, default=None,
+                   help="nuts/hmc: forwarded if given; auto-set to 1e-6 for FCD when left "
+                        "unset, since the windowed-corrcoef gradient is NaN at the package "
+                        "default fc_eps=0 whenever a window has near-zero variance.")
     p.add_argument("--dry_run", action="store_true",
                    help="print the replicate commands and the prior draws, run nothing")
     return p.parse_args()
@@ -181,6 +201,23 @@ def run_replicate(i, G, a, eta=None):
         cmd += ["--std_ref_G", str(a.std_ref_G)]
     if a.abc_fresh_noise:
         cmd += ["--abc_fresh_noise", "--abc_n_noise", str(a.abc_n_noise)]
+    if a.sampler in ("nuts", "hmc"):
+        cmd += ["--chain_method", a.chain_method,
+                "--n_chains", str(a.n_chains), "--n_warmup", str(a.n_warmup),
+                "--n_samples", str(a.n_samples), "--target_accept", str(a.target_accept)]
+        if a.sampler == "nuts":
+            cmd += ["--max_tree_depth", str(a.max_tree_depth)]
+        else:
+            cmd += ["--hmc_num_steps", str(a.hmc_num_steps)]
+        if a.fixed_step_size is not None:
+            cmd += ["--fixed_step_size", str(a.fixed_step_size)]
+        if a.grad_method is not None:
+            cmd += ["--grad_method", a.grad_method]
+        fc_eps = a.fc_eps
+        if fc_eps is None and a.which_stat == "FCD":
+            fc_eps = 1e-6   # FCD's windowed-corrcoef gradient is NaN at the default 0
+        if fc_eps is not None:
+            cmd += ["--fc_eps", str(fc_eps)]
     if a.dry_run:
         print("  " + " ".join(cmd))
         return None
