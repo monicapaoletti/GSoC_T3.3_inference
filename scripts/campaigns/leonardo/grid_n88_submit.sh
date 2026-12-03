@@ -24,9 +24,13 @@ CONC="${CONC:-16}"
 mapfile -t FLAGS < <(leo_sbatch_flags)
 DEPARG=(); [ -n "${DEP:-}" ] && DEPARG=(--dependency="$DEP")
 ALL=""
+# Output dir carries the reference value (ref0.33, ref0.5, ...) so a --std_ref_G sweep
+# never overwrites an earlier run's results; the original ref0.33 directories from
+# 2026-11-29 (grid_n88_1d_FC, grid_n88_1d_FCD, no suffix) are left exactly as they were.
+REF_SLUG="${REF//./}"
 for STAT in "${STATS[@]}"; do
   case "$STAT" in FC|FCD) ;; *) echo "STAT must be FC or FCD" >&2; exit 2;; esac
-  OUT="$LEO_RESULTS/grid_n88_1d_${STAT}"
+  OUT="$LEO_RESULTS/grid_n88_1d_${STAT}_ref${REF_SLUG}"
   SMC="$LEO_RESULTS/sbc_n88_1d_${STAT}_adapt_leonardo"
   ARGS="--which_stat $STAT --out_dir $OUT --std_ref_G $REF"
   TASK="$LEO_ENV_SETUP
