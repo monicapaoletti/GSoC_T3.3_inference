@@ -259,9 +259,13 @@ def parse_args():
                              "draw from the model (needed for honest calibration).")
     parser.add_argument("--keep_negative_fc", action=argparse.BooleanOptionalAction, default=True,
                         help="Keep negative (anti-)correlations instead of the default ReLU.")
-    parser.add_argument("--grad_method", type=str, default="fd", choices=["fd", "autodiff"],
-                        help="Gradient for NUTS/BlackJAX: fd=central finite differences via custom_vjp "
-                             "(correct across the bifurcation), autodiff (exact but unreliable in chaos).")
+    parser.add_argument("--grad_method", type=str, default="autodiff", choices=["fd", "autodiff"],
+                        help="Gradient for NUTS/BlackJAX: autodiff (exact; explodes for G gtrsim 0.37 in "
+                             "this model's chaotic regime -- that is now the default experiment, not a "
+                             "bug to route around) or fd=central finite differences via custom_vjp "
+                             "(bounded everywhere, kept available, no longer the default as of "
+                             "2026-12-03: it showed no accuracy advantage over autodiff below the "
+                             "chaotic threshold and costs 2x the forward sims per step).")
     parser.add_argument("--fd_h", type=float, default=1e-2, help="Finite-difference step for grad_method=fd.")
 
     return parser.parse_args()
