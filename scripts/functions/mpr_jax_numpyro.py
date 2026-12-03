@@ -108,12 +108,22 @@ def parse_args():
                              "G is a free multiplier on a max-normalised SC, so the prior "
                              "has no physical ceiling; scale controls where its mass sits.")
     parser.add_argument("--sampler", type=str, default="pathfinder",
-                    choices=["nuts", "hmc", "pathfinder", "blackjax", "smc_lik", "smc_abc",
-                             "rwmh", "demc", "slice"],
-                    help="nuts=NumPyro NUTS, blackjax=BlackJAX NUTS, pathfinder=BlackJAX "
+                    choices=["nuts", "hmc", "hmcecs", "pathfinder", "blackjax", "smc_lik",
+                             "smc_abc", "rwmh", "demc", "slice"],
+                    help="nuts=NumPyro NUTS, hmcecs=HMC with Energy Conserving Subsampling "
+                         "(Gibbs over which FC/FCD components are scored each step), "
+                         "blackjax=BlackJAX NUTS, pathfinder=BlackJAX "
                          "Pathfinder VI, smc_lik=JAX likelihood-tempered SMC, smc_abc=JAX "
                          "ABC SMC, rwmh=JAX parallel-chain RW-Metropolis, demc=JAX "
                          "DE-Metropolis, slice=JAX slice sampling (all GPU chain-vmapped).")
+    parser.add_argument("--subsample_size", type=int, default=None,
+                    help="hmcecs only: how many of the n_obs FC/FCD components to score "
+                         "per Gibbs step (the rest are inferred from the previous "
+                         "iteration's mini-batch via HMCECS's proxy). Required for "
+                         "--sampler hmcecs; ignored otherwise.")
+    parser.add_argument("--num_blocks", type=int, default=4,
+                    help="hmcecs only: partition the subsample into this many blocks, "
+                         "updating one per step (numpyro.infer.HMCECS's num_blocks).")
     # --- batched-SMC controls (smc_lik / smc_abc); n_particles is the batched axis ---
     parser.add_argument("--n_particles", type=int, default=1000,
                     help="SMC particle-cloud size (the on-device vmap batch).")
@@ -512,14 +522,26 @@ def plot_posterior_pooled(var_names, theta_true, prior_predictions, chains_poole
 
 
 # ------------------ Model ------------------
+# HMCECS (--sampler hmcecs) needs the observation plate to carry a subsample_size so it
+# has a data axis to Gibbs-update over; every other sampler leaves data["subsample_size"]
+# unset and gets the exact same full-batch plate as before (bit-for-bit unchanged).
+# Subsampling the FC/FCD feature vector itself as the "data": the Gaussian likelihood is
+# literally a sum over these components regardless of how correlated they are, so the
+# subsampling estimator stays unbiased for that sum -- see the discussion with Monica,
+# 2026-12-03, on why correlation affects estimator variance, not validity.
 def model_fc(data, prior_specs):
     FC_obs = data["FC_obs"]
     n_obs = FC_obs.shape[0]
     G = npr.sample("G", dist.HalfNormal(scale=prior_specs['scale_G']))#dist.Beta(2.0, 3.0)
     FC_hat_flat = data["forward_fn"](G)   # config-baked forward (custom_vjp FD or autodiff)
     obs_err = data["obs_err"]
-    with plate("fc_elements", n_obs):
-        npr.sample("FC_obs", dist.Normal(FC_hat_flat, obs_err), obs=FC_obs)
+    ss = data.get("subsample_size")
+    if ss is None:
+        with plate("fc_elements", n_obs):
+            npr.sample("FC_obs", dist.Normal(FC_hat_flat, obs_err), obs=FC_obs)
+    else:
+        with plate("fc_elements", n_obs, subsample_size=ss) as idx:
+            npr.sample("FC_obs", dist.Normal(FC_hat_flat[idx], obs_err), obs=FC_obs[idx])
     npr.deterministic("FC_hat", FC_hat_flat)
 
 
@@ -529,8 +551,13 @@ def model_fcd(data, prior_specs):
     G = npr.sample("G", dist.HalfNormal(scale=prior_specs['scale_G']))#dist.Beta(2.0, 3.0)
     FC_hat_flat = data["forward_fn"](G)   # config-baked forward (custom_vjp FD or autodiff)
     obs_err = data["obs_err"]
-    with plate("fc_elements", n_obs):
-        npr.sample("FC_obs", dist.Normal(FC_hat_flat, obs_err), obs=FC_obs)
+    ss = data.get("subsample_size")
+    if ss is None:
+        with plate("fc_elements", n_obs):
+            npr.sample("FC_obs", dist.Normal(FC_hat_flat, obs_err), obs=FC_obs)
+    else:
+        with plate("fc_elements", n_obs, subsample_size=ss) as idx:
+            npr.sample("FC_obs", dist.Normal(FC_hat_flat[idx], obs_err), obs=FC_obs[idx])
     npr.deterministic("FC_hat", FC_hat_flat)
 
 
@@ -701,9 +728,13 @@ def main():
         print(f"Added observation noise N(0, {obs_err}) to observed "
               f"({np.asarray(FC_obs_flat).shape[0]} features).")
     print(FC_obs_flat)
+    if sampler == "hmcecs" and args.subsample_size is None:
+        raise SystemExit("--sampler hmcecs requires --subsample_size (how many of the "
+                          "FC/FCD components to score per Gibbs step).")
     data = {"FC_obs": FC_obs_flat, "params": params, "obs_err": obs_err, "cut": cut, "tr":tr, "starts":starts, "nn":nn,
             "grad_horizon": args.grad_horizon, "fast_bold": args.fast_bold, "eps": args.fc_eps,
-            "forward_fn": forward_fn, "forward_keyed": forward_keyed}
+            "forward_fn": forward_fn, "forward_keyed": forward_keyed,
+            "subsample_size": args.subsample_size if sampler == "hmcecs" else None}
     prior_specs = {"scale_G": scale}
 
     # --- diagnostic: profile the likelihood over G, then stop (see --profile_grid) ---
@@ -815,6 +846,60 @@ def main():
 
         # --- summary CSV ---
         az_summary = az.summary(mcmc, var_names=var_names).reset_index().rename(columns={"index": "parameter"})
+        az_summary["runtime_sec"] = runtime
+        az_summary.to_csv(fname_summary_csv, index=False)
+        print(f"Summary saved to {fname_summary_csv}")
+
+
+    elif sampler == "hmcecs":
+        print(f"Running HMCECS inference (subsample_size={args.subsample_size}/"
+              f"{data['FC_obs'].shape[0]}, num_blocks={args.num_blocks}, "
+              f"max_tree_depth={args.max_tree_depth}, target_accept={args.target_accept})...")
+        # Three things learned validating this against NumPyro 0.19 before trusting it on
+        # cluster time (2026-12-03): (1) chain_method="vectorized" crashes HMCECS's Gibbs
+        # state init (it wants a single PRNGKey, not a batched array) -- "sequential" is
+        # the only verified-working option here, so it is forced regardless of
+        # --chain_method. (2) extra_fields must use the INNER kernel's nested state
+        # (hmc_state.potential_energy, not potential_energy) since HMCECSState wraps it.
+        # (3) az.from_numpyro's default log_likelihood=True re-traces the model, which
+        # the subsampling plate cannot do outside the Gibbs loop -- pass
+        # log_likelihood=False and summarise THAT InferenceData, not the raw mcmc object
+        # (az.summary(mcmc, ...) re-converts internally and hits the same crash).
+        if args.chain_method != "sequential":
+            print(f"[hmcecs] --chain_method={args.chain_method} is not supported by "
+                  "HMCECS; forcing 'sequential'.")
+        tails_5th = jnp.percentile(prior_predictions["G"], 5, axis=0)
+        init_to_low_prob = init_to_value(values={"G": tails_5th})
+        inner_kw = dict(init_strategy=init_to_low_prob, target_accept_prob=args.target_accept)
+        if args.fixed_step_size is not None:
+            inner_kw.update(step_size=args.fixed_step_size, adapt_step_size=False)
+        inner_kernel = NUTS(model, max_tree_depth=args.max_tree_depth, **inner_kw)
+        kernel = HMCECS(inner_kernel, num_blocks=args.num_blocks)
+        mcmc = MCMC(kernel, num_warmup=n_warmup, num_samples=n_samples,
+                    num_chains=n_chains, chain_method="sequential")
+        start_time = time.time()
+        mcmc.run(rng_key_run, data, prior_specs,
+                  extra_fields=("hmc_state.potential_energy", "hmc_state.num_steps",
+                                "hmc_state.diverging"))
+        runtime = time.time() - start_time
+        posterior_samples = az.from_numpyro(mcmc, log_likelihood=False)
+
+        # --- potential energy ---
+        lp = -mcmc.get_extra_fields()["hmc_state.potential_energy"]
+        plt.figure()
+        plt.plot(lp, label="Potential energy")
+        plt.xlabel("Iteration"); plt.ylabel("Log joint density")
+        plt.title("Potential energy over sampling (HMCECS)")
+        plt.legend(frameon=False)
+        plt.tight_layout()
+        plt.savefig(fname_logjoint, dpi=300)
+        plt.close()
+
+        # --- summary CSV --- (summarise the already-converted InferenceData, not mcmc
+        # directly, since az.summary(mcmc, ...) would re-trigger the same log_likelihood
+        # crash that log_likelihood=False above was for)
+        az_summary = az.summary(posterior_samples, var_names=var_names).reset_index().rename(
+            columns={"index": "parameter"})
         az_summary["runtime_sec"] = runtime
         az_summary.to_csv(fname_summary_csv, index=False)
         print(f"Summary saved to {fname_summary_csv}")
