@@ -29,6 +29,7 @@ from numpyro import plate
 import numpyro.distributions as dist
 from numpyro.infer import MCMC, NUTS, HMC, Predictive, init_to_value#, Pathfinder
 import blackjax
+from blackjax.sgmcmc.gradients import grad_estimator
 from numpyro.infer.util import initialize_model
 
 
@@ -108,22 +109,31 @@ def parse_args():
                              "G is a free multiplier on a max-normalised SC, so the prior "
                              "has no physical ceiling; scale controls where its mass sits.")
     parser.add_argument("--sampler", type=str, default="pathfinder",
-                    choices=["nuts", "hmc", "hmcecs", "pathfinder", "blackjax", "smc_lik",
-                             "smc_abc", "rwmh", "demc", "slice"],
+                    choices=["nuts", "hmc", "hmcecs", "sgld", "sghmc", "pathfinder",
+                             "blackjax", "smc_lik", "smc_abc", "rwmh", "demc", "slice"],
                     help="nuts=NumPyro NUTS, hmcecs=HMC with Energy Conserving Subsampling "
                          "(Gibbs over which FC/FCD components are scored each step), "
+                         "sgld/sghmc=BlackJAX Stochastic Gradient Langevin/HMC (same "
+                         "FC/FCD-component subsampling idea, no Metropolis correction), "
                          "blackjax=BlackJAX NUTS, pathfinder=BlackJAX "
                          "Pathfinder VI, smc_lik=JAX likelihood-tempered SMC, smc_abc=JAX "
                          "ABC SMC, rwmh=JAX parallel-chain RW-Metropolis, demc=JAX "
                          "DE-Metropolis, slice=JAX slice sampling (all GPU chain-vmapped).")
     parser.add_argument("--subsample_size", type=int, default=None,
-                    help="hmcecs only: how many of the n_obs FC/FCD components to score "
-                         "per Gibbs step (the rest are inferred from the previous "
-                         "iteration's mini-batch via HMCECS's proxy). Required for "
-                         "--sampler hmcecs; ignored otherwise.")
+                    help="hmcecs/sgld/sghmc: how many of the n_obs FC/FCD components to "
+                         "score per step. Required for those samplers; ignored otherwise.")
     parser.add_argument("--num_blocks", type=int, default=4,
                     help="hmcecs only: partition the subsample into this many blocks, "
                          "updating one per step (numpyro.infer.HMCECS's num_blocks).")
+    parser.add_argument("--step_size", type=float, default=None,
+                    help="sgld/sghmc only: fixed step size (no adaptation, no Metropolis "
+                         "correction -- these are approximate samplers by construction). "
+                         "Required; no safe default exists since it depends on the "
+                         "likelihood's curvature in z=log(G) space, which itself depends "
+                         "on subsample_size and obs_err.")
+    parser.add_argument("--sg_num_integration_steps", type=int, default=10,
+                    help="sghmc only: leapfrog steps per outer step (BlackJAX's "
+                         "num_integration_steps).")
     # --- batched-SMC controls (smc_lik / smc_abc); n_particles is the batched axis ---
     parser.add_argument("--n_particles", type=int, default=1000,
                     help="SMC particle-cloud size (the on-device vmap batch).")
@@ -1166,6 +1176,81 @@ def main():
         az_summary.to_csv(fname_summary_csv, index=False)
         print(f"Summary saved to {fname_summary_csv}")
 
+
+    elif sampler in ("sgld", "sghmc"):
+        # BlackJAX stochastic-gradient MCMC: same subsampling idea as hmcecs (score a
+        # random subset of the FC/FCD components per step, scaled by n_obs/subsample_size
+        # inside blackjax's grad_estimator -- see model_fc's docstring on why this stays
+        # an unbiased estimator of the log-likelihood SUM regardless of how correlated the
+        # components are). Unlike hmcecs these have NO Metropolis correction at all, so
+        # they are approximate by construction; z=log(G) reparameterisation follows
+        # mcmc_jax.py's existing convention (logpost_z = logprior_G(exp z) + z + loglik),
+        # here split into logprior_fn (full, every step) and loglikelihood_fn (the
+        # per-component piece grad_estimator subsamples and rescales).
+        if args.subsample_size is None:
+            raise SystemExit(f"--sampler {sampler} requires --subsample_size")
+        if args.step_size is None:
+            raise SystemExit(f"--sampler {sampler} requires --step_size (no safe default, "
+                              "see --help)")
+        fwd = data["forward_fn"]
+        obs = jnp.asarray(FC_obs_flat)
+        scale_G = prior_specs["scale_G"]
+        n_obs_sg = int(obs.shape[0])
+        print(f"Running {sampler.upper()} via BlackJAX ({n_chains} chains vmapped, "
+              f"subsample_size={args.subsample_size}/{n_obs_sg}, step_size={args.step_size})...")
+
+        logprior_G = lambda G: dist.HalfNormal(scale_G).log_prob(G)
+
+        def logprior_fn(position):
+            z = position["z"]
+            return logprior_G(jnp.exp(z)) + z    # +z: log-Jacobian of G = exp(z)
+
+        def loglikelihood_fn(position, idx):
+            # forward_fn(G) depends only on `position` (not on `idx`), so under
+            # grad_estimator's internal vmap over idx this is computed once per step,
+            # not once per subsampled component -- JAX's vmap batching rules propagate an
+            # unbatched (in_axes=None) argument without replicating ops that only depend
+            # on it; only the final indexing/log_prob is actually batched over idx.
+            G = jnp.exp(position["z"])
+            pred = fwd(G)
+            return dist.Normal(pred[idx], obs_err).log_prob(obs[idx])
+
+        grad_fn = grad_estimator(logprior_fn, loglikelihood_fn, data_size=n_obs_sg)
+        kernel = (blackjax.sgld(grad_fn) if sampler == "sgld"
+                  else blackjax.sghmc(grad_fn, num_integration_steps=args.sg_num_integration_steps))
+
+        rng_key, k_init, k_run = jax.random.split(rng_key_run, 3)
+        init_z = jnp.log(dist.HalfNormal(scale_G).sample(k_init, (n_chains,)))
+        ss = args.subsample_size
+
+        def run_one_chain(key, z0):
+            state = kernel.init({"z": z0})
+            def one_step(state, step_key):
+                key_batch, key_step = jax.random.split(step_key)
+                idx = jax.random.choice(key_batch, n_obs_sg, shape=(ss,), replace=False)
+                new_state = kernel.step(key_step, state, idx, args.step_size)
+                return new_state, new_state["z"]
+            keys = jax.random.split(key, n_warmup + n_samples)
+            _, z_trace = jax.lax.scan(one_step, state, keys)
+            return z_trace[n_warmup:]
+
+        chain_keys = jax.random.split(k_run, n_chains)
+        start_time = time.time()
+        z_draws = jax.vmap(run_one_chain)(chain_keys, init_z)   # (n_chains, n_samples)
+        jax.block_until_ready(z_draws)
+        runtime = time.time() - start_time
+        G_draws = np.asarray(jnp.exp(z_draws))
+
+        posterior_samples = az.from_dict(posterior={"G": G_draws})
+        mcmc = posterior_samples
+        print(f"{sampler} done in {runtime:.1f}s | posterior G mean={float(G_draws.mean()):.4f} "
+              f"sd={float(G_draws.std()):.4f}")
+
+        az_summary = az.summary(posterior_samples, var_names=["G"]).reset_index().rename(
+            columns={"index": "parameter"})
+        az_summary["runtime_sec"] = runtime
+        az_summary.to_csv(fname_summary_csv, index=False)
+        print(f"Summary saved to {fname_summary_csv}")
 
 
     # --- diagnostics and plots ---
