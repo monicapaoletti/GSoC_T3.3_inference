@@ -1,0 +1,2 @@
+sampler,which_stat,SC_type,SC_size,G_true,t_end,cut,obs_err,seed,n_warmup,grad_method,clip_mode,epsilon,param,true,post_mean,post_sd,post_map,abs_err_mean,abs_err_map,hdi_3%,hdi_97%,hdi_width,in_94hdi,z_score,shrinkage,r_hat,ess_bulk,ess_tail,rel_ess_bulk,ess_bulk_per_sec,mcse_mean
+Metropolis,FC,data,6,0.33,8000,30,0.1,1784297333,5,fd,hard,10,G,0.33,0.10228274762630463,0.10326514393091202,0.012493722140789032,0.2277172523736954,0.317506277859211,0.01,0.273,0.263,False,-2.2051705319468318,0.922928049944322,1.57,19.0,19.0,1.1875,0.8521935383461329,0.024

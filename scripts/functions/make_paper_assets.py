@@ -1744,6 +1744,7 @@ def fig_throughput(df, out_png):
 
 
 def main():
+    global BENCH_SC_SIZE
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", nargs="+",
@@ -1761,7 +1762,13 @@ def main():
                     help="also emit the superseded benchmark_table.tex/full_grid_table.tex "
                          "pair; main.tex inputs neither since they merged into the master "
                          "table, so this exists only to reproduce an older draft")
+    ap.add_argument("--sc_size", type=float, default=BENCH_SC_SIZE,
+                    help="network size the benchmark subset/figures/tables are built "
+                         "from (bench_subset keeps rows matching this SC_size); 10 for "
+                         "the original benchmark, 88 for the full-network campaign")
     args = ap.parse_args()
+
+    BENCH_SC_SIZE = args.sc_size
 
     tables = os.path.join(args.out, "tables"); os.makedirs(tables, exist_ok=True)
     figs = os.path.join(args.out, "figures"); os.makedirs(figs, exist_ok=True)
