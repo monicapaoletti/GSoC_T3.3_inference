@@ -250,18 +250,13 @@ def main():
     ap.add_argument("--results_dir", default=None,
                     help="pin the output directory (avoids the midnight date-rollover "
                          "splitting a long campaign across two results/<date> folders).")
-    ap.add_argument("--t_end", type=int, default=30000,
-                    help="simulated horizon in ms. 30000 is every reported n=88 cell; "
-                         "raising it scales per-cell compute roughly linearly (measured "
-                         "~10x wall-clock for a 10x horizon), so it is not free.")
     args = ap.parse_args()
 
-    # SC_size and t_end are baked into COMMON rather than threaded per job the way G and
-    # which_stat are: those vary WITHIN a campaign and are part of what it compares,
-    # whereas the network and horizon are held fixed against. Rewriting them once, here,
+    # SC_size is baked into COMMON rather than threaded per job the way G and which_stat
+    # are: those vary WITHIN a campaign and are part of what it compares, whereas the
+    # network is what the comparison is held fixed against. Rewriting it once, here,
     # makes it impossible for one cell in a results dir to disagree with another.
     COMMON[COMMON.index("--SC_size") + 1] = str(args.SC_size)
-    COMMON[COMMON.index("--t_end") + 1] = str(args.t_end)
 
     save = args.results_dir if args.results_dir else results_dir()
     os.makedirs(os.path.join(save, "out"), exist_ok=True)

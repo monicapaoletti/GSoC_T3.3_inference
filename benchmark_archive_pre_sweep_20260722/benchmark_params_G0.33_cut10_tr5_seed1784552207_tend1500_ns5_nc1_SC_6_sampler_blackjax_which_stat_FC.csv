@@ -1,2 +1,0 @@
-sampler,framework,which_stat,SC_type,SC_size,G_true,t_end,cut,obs_err,seed,n_warmup,grad_method,clip_mode,param,true,post_mean,post_sd,post_map,abs_err_mean,abs_err_map,hdi_3%,hdi_97%,hdi_width,in_94hdi,z_score,shrinkage,r_hat,ess_bulk,ess_tail,rel_ess_bulk,ess_bulk_per_sec,mcse_mean
-blackjax,numpyro/blackjax,FC,data,6,0.33,1500,10,0.01,1784552207,4,fd,hard,G,0.33,0.939501941204071,0.5629577040672302,1.023996114730835,0.609501941204071,0.6939961147308349,0.304,1.773,1.4689999999999999,True,1.0826780356687016,0.06347021739310765,,2.0,2.0,0.4,0.4181853993383598,0.363

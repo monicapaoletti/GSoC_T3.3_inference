@@ -57,11 +57,12 @@ def main():
         pk = int(np.argmax(y))
         bars[pk].set_edgecolor(paper_style.INK)
         bars[pk].set_linewidth(1.4)
-        # Value label only on the outlined peak bar: a number on every bar is noise,
+        # Value labels only on the peak and the smallest: a number on every bar is noise,
         # and the table carries the full set anyway.
-        ax.annotate(f"{y[pk]:.3g}", (x[pk], y[pk]), textcoords="offset points",
-                    xytext=(0, 3), ha="center", fontsize=8.5,
-                    color=paper_style.INK2)
+        for i in (pk, int(np.argmin(y))):
+            ax.annotate(f"{y[i]:.3g}", (x[i], y[i]), textcoords="offset points",
+                        xytext=(0, 3), ha="center", fontsize=8.5,
+                        color=paper_style.INK2)
         ax.set_title(label, pad=6)
         ax.set_ylim(0, y.max() * 1.28)
         ax.grid(True, axis="y", zorder=0)

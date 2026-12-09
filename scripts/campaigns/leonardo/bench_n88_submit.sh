@@ -31,49 +31,17 @@
 #         EXACT=0 ./bench_n88_submit.sh FCD # skip the fixed-step control
 #         ONLY=smc ./bench_n88_submit.sh FC # just the SMC arm (or ONLY=mcmc)
 #         DEP=afterany:123 ./bench_n88_submit.sh FC
-#
-#         GS="0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0" OUT_SUFFIX=_grid11 \
-#           ./bench_n88_submit.sh FC FCD     # finer/coarser G grid, own results dir
-#         T_END=300000 ./bench_n88_submit.sh FC FCD
-#           # longer horizon. Cost scales ~linearly with T_END (measured: a 10x horizon
-#           # is ~10x wall-clock for one forward pass). At T_END=300000 the scaled mcmc
-#           # and smc(rw) asks blow past LEO_MAXH (24h default) -- the script refuses to
-#           # submit those arms and tells you so, rather than letting sbatch clamp the
-#           # walltime and have the job die mid-run with zero draws (see the NUTS n=88
-#           # pilot: that is exactly what a walltime-killed cell looks like). Get a
-#           # longer-walltime QOS (LEO_QOS) and raise LEO_MAXH to actually run it, or
-#           # pass FORCE=1 to submit anyway and accept the clamp.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/config.sh"
 
 if [ $# -eq 0 ]; then STATS=(FC FCD); else STATS=("$@"); fi
-IFS=' ' read -r -a GS <<< "${GS:-0.2 0.33 0.5 0.7}"
+GS=(0.2 0.33 0.5 0.7)
 BATCHES=(64 256 1024 4096)
-T_END="${T_END:-30000}"
-SUFFIX="${OUT_SUFFIX:-}"
-OUT="$LEO_RESULTS/bench_n88_leonardo${SUFFIX}"            # adaptive SMC + all MCMC
-OUT_EXACT="$LEO_RESULTS/bench_n88_leonardo_fixedstep${SUFFIX}"
+OUT="$LEO_RESULTS/bench_n88_leonardo"            # adaptive SMC + all MCMC
+OUT_EXACT="$LEO_RESULTS/bench_n88_leonardo_fixedstep"
 mkdir -p "$OUT/logs" "$OUT_EXACT/logs"
 mapfile -t FLAGS < <(leo_sbatch_flags)
-
-# Walltime asks below (7h/5h/3h) were set at T_END=30000 from the Leonardo probe
-# (2026-11-25): predicted actuals MCMC 4.6h, SMC(rw) 3.6h, SMC-DEMC 1.8h, with a
-# ~1.4-1.7x margin baked into the asks. Scale both the predicted actual and the ask by
-# T_END/30000 and refuse the arms that would need clamping instead of silently eating it.
-RATIO=$(awk -v t="$T_END" 'BEGIN{printf "%.6f", t/30000}')
-scale_hours () { awk -v b="$1" -v r="$RATIO" 'BEGIN{v=b*r; h=(v==int(v))?v:int(v)+1; print (h<1)?1:h}'; }
-MCMC_H=$(scale_hours 7); SMC_H=$(scale_hours 5); SMCDEMC_H=$(scale_hours 3)
-if [ "$T_END" != "30000" ]; then
-  echo "[t_end] ${T_END} = ${RATIO}x of 30000 -> asks: mcmc ${MCMC_H}h, smc ${SMC_H}h, smc_demc ${SMCDEMC_H}h (cap ${LEO_MAXH}h)" >&2
-  if { [ "$MCMC_H" -gt "$LEO_MAXH" ] || [ "$SMC_H" -gt "$LEO_MAXH" ]; } && [ "${FORCE:-0}" != "1" ]; then
-    echo "[abort] mcmc and/or smc(rw) asks exceed the ${LEO_MAXH}h cap at T_END=${T_END}." \
-         "Raise LEO_MAXH (and get a matching LEO_QOS), set FORCE=1 to submit anyway" \
-         "knowing those cells will be clamped and likely walltime-killed mid-run, or drop" \
-         "back to T_END=30000 (default)." >&2
-    exit 1
-  fi
-fi
 
 SUBMITTED=""
 submit () {          # submit <name> <hours> <outdir> <run_gpu_pool args...>
@@ -81,7 +49,7 @@ submit () {          # submit <name> <hours> <outdir> <run_gpu_pool args...>
   local dep=(); [ -n "${DEP:-}" ] && dep=(--dependency="$DEP")
   local cmd="$LEO_ENV_SETUP
 cd $GSOC_REPO/scripts/functions
-python run_gpu_pool.py $* --SC_size 88 --t_end $T_END --gpu_only --gpu_concurrency 1 --results_dir $out"
+python run_gpu_pool.py $* --SC_size 88 --gpu_only --gpu_concurrency 1 --results_dir $out"
   if [ -n "${DRY:-}" ]; then echo "[dry] ${name} (${hours}h) -> ${out##*/}: $*"; return; fi
   local id
   id=$(sbatch --parsable "${dep[@]}" "${FLAGS[@]}" --job-name="$name" \
@@ -96,22 +64,22 @@ for STAT in "${STATS[@]}"; do
     if [ "${ONLY:-}" != "smc" ]; then
       for S in rwmh demc; do
         for B in "${BATCHES[@]}"; do
-          submit "b88L_${S}_${STAT}_G${G}_nc${B}" "$MCMC_H" "$OUT" \
+          submit "b88L_${S}_${STAT}_G${G}_nc${B}" 7 "$OUT" \
             --suite mcmc --mcmc_samplers "$S" --batch_sizes "$B" \
             --which_stat "$STAT" --G "$G" --n_warmup 1000 --n_samples 1000
         done
       done
     fi
     if [ "${ONLY:-}" != "mcmc" ]; then
-      submit "b88L_smc_${STAT}_G${G}"     "$SMC_H" "$OUT" --suite smc --smc_samplers smc_lik smc_abc \
+      submit "b88L_smc_${STAT}_G${G}"     5 "$OUT" --suite smc --smc_samplers smc_lik smc_abc \
         --adapt_rw --which_stat "$STAT" --G "$G" --n_stages 50 --n_mcmc 5
-      submit "b88L_smcdemc_${STAT}_G${G}" "$SMCDEMC_H" "$OUT" --suite smc --smc_samplers smc_abc \
+      submit "b88L_smcdemc_${STAT}_G${G}" 3 "$OUT" --suite smc --smc_samplers smc_abc \
         --smc_move demc --adapt_rw --which_stat "$STAT" --G "$G" --n_stages 50 --n_mcmc 5
     fi
   done
   # Fixed-step control: same flags as UGent, no --adapt_rw, separate directory.
   if [ "${EXACT:-1}" = "1" ] && [ "${ONLY:-}" != "mcmc" ]; then
-    submit "b88L_smcFIXED_${STAT}_G0.5" "$SMC_H" "$OUT_EXACT" --suite smc \
+    submit "b88L_smcFIXED_${STAT}_G0.5" 5 "$OUT_EXACT" --suite smc \
       --smc_samplers smc_lik smc_abc --which_stat "$STAT" --G 0.5 --n_stages 50 --n_mcmc 5
   fi
 done

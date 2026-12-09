@@ -1,2 +1,0 @@
-sampler,which_stat,SC_type,SC_size,G_true,t_end,cut,obs_err,seed,n_warmup,grad_method,clip_mode,epsilon,param,true,post_mean,post_sd,post_map,abs_err_mean,abs_err_map,hdi_3%,hdi_97%,hdi_width,in_94hdi,z_score,shrinkage,r_hat,ess_bulk,ess_tail,rel_ess_bulk,ess_bulk_per_sec,mcse_mean
-NumPyro NUTS (fd),FC,data,6,0.33,1200,30,0.1,1784556199,8,fd,hard,10,G,0.33,0.3449411988258362,0.17236754298210144,0.27173084020614624,0.014941198825836166,0.058269159793853775,0.094,0.632,0.538,True,0.08668220575255083,0.7501634398520337,1.65,19.0,19.0,1.1875,2.537131778661341,0.039

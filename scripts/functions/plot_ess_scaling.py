@@ -72,9 +72,6 @@ def main():
                          "point becomes the median over them with a min-max error bar. "
                          "Covers every per-G table at once, but then no point equals a "
                          "single table cell (--G does).")
-    ap.add_argument("--sc_size", type=float, default=10,
-                    help="network size to select (must match make_paper_assets --sc_size "
-                         "so this figure and the tables show the same cells)")
     args = ap.parse_args()
 
     df = pd.read_csv(args.master)
@@ -97,7 +94,7 @@ def main():
     # per cell. Every point is a single run and the widest-batch point equals its table
     # cell exactly.
     if "SC_size" in df:
-        df = df[df["SC_size"].astype(float).fillna(args.sc_size) == args.sc_size]
+        df = df[df["SC_size"].astype(float).fillna(10) == 10]
     if "t_end" in df:
         df = df[df["t_end"].astype(float).fillna(30000) == 30000]
     #
