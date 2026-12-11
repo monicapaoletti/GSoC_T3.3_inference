@@ -679,10 +679,11 @@ def main():
 
     # observed data uses fast_bold/eps/fisher_z for consistency with the model;
     # grad_horizon is irrelevant here (no gradient) so we leave it at 0.
+    _wrapper_fcd_kw = ({"wwidth": args.wwidth, "olap": args.olap} if which_stat == "FCD" else {})
     FC_obs_flat = wrapper(G=G, par=params, cut=cut, tr=tr, starts=starts, nn=nn,
                           grad_horizon=0, fast_bold=args.fast_bold, eps=args.fc_eps,
                           fisher_z=args.fisher_z, keep_negative=args.keep_negative_fc,
-                          fcd_band=args.fcd_band)
+                          fcd_band=args.fcd_band, **_wrapper_fcd_kw)
     # Single config-baked forward used by the model (custom_vjp FD gradient by
     # default so NUTS/BlackJAX get the reliable finite-difference gradient).
     forward_fn = make_forward_fn(params, which_stat, cut, tr, starts, nn,

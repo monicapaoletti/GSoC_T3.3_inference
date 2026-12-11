@@ -49,6 +49,11 @@ def parse_args():
     p.add_argument("--t_end", type=int, default=30000)
     p.add_argument("--tr", type=int, default=1)
     p.add_argument("--cut", type=int, default=10)
+    p.add_argument("--wwidth", type=int, default=30,
+                   help="FCD sliding-window length, forwarded to the inner run "
+                        "(mpr_jax_numpyro.py's own default). A shorter --t_end needs a "
+                        "correspondingly shorter --wwidth, since FCD needs >30 windows "
+                        "(a hardcoded k=30 diagonal skip) or the inner run asserts.")
     p.add_argument("--fcd_band", type=int, default=0)
     p.add_argument("--python", default=sys.executable)
     p.add_argument("--i_start", type=int, default=0,
@@ -192,6 +197,7 @@ def run_replicate(i, G, a, eta=None):
            "--n_stages", str(a.n_stages), "--n_mcmc", str(a.n_mcmc),
            "--SC_type", a.SC_type, "--SC_size", str(a.SC_size),
            "--t_end", str(a.t_end), "--tr", str(a.tr), "--cut", str(a.cut),
+           "--wwidth", str(a.wwidth),
            "--scale", str(a.scale), "--fast_bold"]
     if eta is not None:
         # --eta is this replicate's TRUTH and varies; --eta_center is the FIXED median of
