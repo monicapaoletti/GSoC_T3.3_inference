@@ -1,0 +1,2 @@
+parameter,mean,sd,hdi_3%,hdi_97%,mcse_mean,mcse_sd,ess_bulk,ess_tail,r_hat,runtime_sec
+G,0.475,0.342,0.132,1.032,0.132,0.098,7.0,7.0,,2.0325686931610107
