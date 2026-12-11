@@ -642,16 +642,33 @@ def _backend_style(framework, platform):
                 markeredgewidth=1.2, ms=8)
 
 
-def _backend_legend_handles():
+def _backend_legend_handles(d=None):
+    """Backend key entries, filtered to what `d` actually contains.
+
+    Unfiltered (d=None, the old behaviour) this always listed all three backends, so the
+    n=88 figures -- which run GPU-only, per their own captions ("no CPU or PyMC series
+    to plot here") -- carried a "JAX, CPU (same code)" circle and a "PyMC, CPU (other
+    framework)" cross that no point in the panel ever used. Pass the figure's own
+    (already G-filtered) dataframe so the key matches what is actually drawn; `d=None`
+    keeps every entry for a caller that has not been updated.
+    """
     mk = lambda **kw: plt.Line2D([], [], linestyle="none", color="#666666", **kw)
-    return [
-        (mk(marker="o", ms=8, markeredgecolor="white", markeredgewidth=1.2),
+    entries = [
+        ("gpu", mk(marker="o", ms=8, markeredgecolor="white", markeredgewidth=1.2),
          "JAX, GPU"),
-        (mk(marker="o", ms=9, markerfacecolor="none", markeredgecolor="#666666",
-            markeredgewidth=2.0), "JAX, CPU (same code)"),
-        (mk(marker="x", ms=7, markeredgewidth=1.8),
+        ("jax_cpu", mk(marker="o", ms=9, markerfacecolor="none",
+                      markeredgecolor="#666666", markeredgewidth=2.0),
+         "JAX, CPU (same code)"),
+        ("pymc_cpu", mk(marker="x", ms=7, markeredgewidth=1.8),
          "PyMC, CPU (other framework)"),
     ]
+    if d is None:
+        return [(h, l) for _, h, l in entries]
+    is_pymc = d["framework"].astype(str).str.startswith("pymc")
+    present = {"gpu": ((~is_pymc) & (d["platform"] == "gpu")).any(),
+               "jax_cpu": ((~is_pymc) & (d["platform"] == "cpu")).any(),
+               "pymc_cpu": is_pymc.any()}
+    return [(h, l) for key, h, l in entries if present[key]]
 
 
 # smc_abc_eps10 is the SAME sampler as smc_abc at a looser tolerance, so it takes the ABC
@@ -878,7 +895,10 @@ def fig_accuracy_vs_cost(df, out_png, G=None):
     if note:
         axes[0].text(0.02, 0.98, note, transform=axes[0].transAxes, fontsize=9.5,
                      color="#555555", va="top", ha="left")
-    _shared_legend(fig, axes[:len(combos)], extra=_backend_legend_handles(),
+    # A single surviving backend entry (GPU-only data, e.g. the n=88 campaign) would say
+    # "this is JAX, GPU" when every point in the figure already is -- not a key, noise.
+    bh = _backend_legend_handles(d)
+    _shared_legend(fig, axes[:len(combos)], extra=bh if len(bh) > 1 else None,
                    ncol=3 if G is not None else None,
                    fontsize=9 if G is not None else None)
     fig.tight_layout(rect=(0, 0.21, 1, 1))
@@ -987,8 +1007,11 @@ def fig_calibration(df, out_png, G=None):
     # the hollow marker is a second encoding and needs its own key, not just a caption
     proxy = plt.Line2D([], [], marker="v", ms=7, linestyle="none", color="#777777",
                        markerfacecolor="#777777", markeredgecolor="#777777")
+    # A single surviving backend entry (GPU-only data, e.g. the n=88 campaign) would say
+    # "this is JAX, GPU" when every point in the figure already is -- not a key, noise.
+    bh = _backend_legend_handles(d)
     _shared_legend(fig, axes[:len(combos)],
-                   extra=_backend_legend_handles()
+                   extra=(bh if len(bh) > 1 else [])
                          + [(proxy, "sd below reporting precision")],
                    ncol=3,
                    fontsize=9 if G is not None else None)
@@ -1179,8 +1202,14 @@ def fig_sbc_recovery_2d(results_dirs, out_png):
                              if c[0] in SAMPLER_ORDER else 99, c[1]))
     nrow, ncol = len(PARAMS), len(cols)
     paper_style.use()
+    # ax.set_aspect("equal") below means each panel renders as a SQUARE bounded by the
+    # smaller of its cell's width/height -- so panel_aspect (cell height per unit width)
+    # is what controls how big that square actually is, not a layout nicety. Dropping it
+    # (previous revision, 0.88) shrank the panel itself to free up room for the text;
+    # what was wanted is the opposite -- a BIGGER panel -- with the text shrunk directly
+    # via its own fontsize instead (below), an independent lever from panel_aspect.
     fig, axes = plt.subplots(nrow, ncol,
-                             figsize=paper_style.grid_figsize(nrow, ncol, 1.0, 1.03))
+                             figsize=paper_style.grid_figsize(nrow, ncol, 1.0, 1.2))
     axes = np.atleast_2d(axes)
 
     for i, (key, _idx, plab) in enumerate(PARAMS):
@@ -1207,13 +1236,14 @@ def fig_sbc_recovery_2d(results_dirs, out_png):
             ax.grid(True, ls=":", alpha=0.4)
             for sp in ("top", "right"):
                 ax.spines[sp].set_visible(False)
+            ax.tick_params(labelsize=6.5)
             if i == 0:
-                ax.set_title(f"{samp} ({stat})", fontsize=10.5)
-            ax.set_xlabel(rf"prior-drawn truth {plab}", fontsize=10)
+                ax.set_title(f"{samp} ({stat})", fontsize=8.0)
+            ax.set_xlabel(rf"true value {plab}", fontsize=7.0)
             if j == 0:
-                ax.set_ylabel(rf"posterior mean {plab}", fontsize=10)
+                ax.set_ylabel("estimated value", fontsize=7.0)
             ax.annotate(f"{len(a)} rep.\n{cov:.0f}% cover", xy=(0.04, 0.95),
-                        xycoords="axes fraction", fontsize=9, color="#444444", va="top")
+                        xycoords="axes fraction", fontsize=6.5, color="#444444", va="top")
     fig.tight_layout()
     fig.savefig(out_png, dpi=300, bbox_inches="tight"); plt.close(fig)
     print(f"wrote {out_png} ("
@@ -1711,17 +1741,25 @@ def fig_recovery_vs_G(df, out_png):
                      bbox_to_anchor=(0.5, -0.055), title="algorithm",
                      alignment="left")
     leg.get_title().set_fontsize(9)
-    bh = _backend_legend_handles()
-    # The backend key used to sit in the last panel's upper-left corner, which was empty
-    # when the panels were 5.2in wide. Authored at the on-page size that corner is no
-    # longer free and the key landed on the data, so both keys now go below the figure.
-    leg2 = fig.legend(handles=[h for h, _ in bh], labels=[l for _, l in bh],
-                      frameon=False, fontsize=9, ncol=3, loc="lower center",
-                      bbox_to_anchor=(0.5, -0.145), title="backend", alignment="left")
-    leg2.get_title().set_fontsize(9)
+    # Filtered to what `d` (GPU-only at n=88) actually contains: a single surviving
+    # entry would say "this is JAX, GPU" when every point in the figure already is --
+    # not a key, noise -- so the whole second legend is skipped in that case, not just
+    # thinned to one entry.
+    bh = _backend_legend_handles(d)
+    extra_artists = [leg]
+    if len(bh) > 1:
+        # The backend key used to sit in the last panel's upper-left corner, which was
+        # empty when the panels were 5.2in wide. Authored at the on-page size that
+        # corner is no longer free and the key landed on the data, so both keys now go
+        # below the figure.
+        leg2 = fig.legend(handles=[h for h, _ in bh], labels=[l for _, l in bh],
+                          frameon=False, fontsize=9, ncol=3, loc="lower center",
+                          bbox_to_anchor=(0.5, -0.145), title="backend", alignment="left")
+        leg2.get_title().set_fontsize(9)
+        extra_artists.append(leg2)
     # No second tight_layout: it would undo the rect reserved for the algorithm key.
     fig.savefig(out_png, dpi=300, bbox_inches="tight",
-                bbox_extra_artists=[leg, leg2]); plt.close(fig)
+                bbox_extra_artists=extra_artists); plt.close(fig)
     print(f"wrote {out_png}")
 
 
@@ -1744,6 +1782,7 @@ def fig_throughput(df, out_png):
 
 
 def main():
+    global BENCH_SC_SIZE
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", nargs="+",
@@ -1761,7 +1800,13 @@ def main():
                     help="also emit the superseded benchmark_table.tex/full_grid_table.tex "
                          "pair; main.tex inputs neither since they merged into the master "
                          "table, so this exists only to reproduce an older draft")
+    ap.add_argument("--sc_size", type=float, default=BENCH_SC_SIZE,
+                    help="network size the benchmark subset/figures/tables are built "
+                         "from (bench_subset keeps rows matching this SC_size); 10 for "
+                         "the original benchmark, 88 for the full-network campaign")
     args = ap.parse_args()
+
+    BENCH_SC_SIZE = args.sc_size
 
     tables = os.path.join(args.out, "tables"); os.makedirs(tables, exist_ok=True)
     figs = os.path.join(args.out, "figures"); os.makedirs(figs, exist_ok=True)

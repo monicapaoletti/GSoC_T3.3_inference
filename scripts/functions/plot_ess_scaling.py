@@ -72,6 +72,9 @@ def main():
                          "point becomes the median over them with a min-max error bar. "
                          "Covers every per-G table at once, but then no point equals a "
                          "single table cell (--G does).")
+    ap.add_argument("--sc_size", type=float, default=10,
+                    help="network size to select (must match make_paper_assets --sc_size "
+                         "so this figure and the tables show the same cells)")
     args = ap.parse_args()
 
     df = pd.read_csv(args.master)
@@ -94,7 +97,7 @@ def main():
     # per cell. Every point is a single run and the widest-batch point equals its table
     # cell exactly.
     if "SC_size" in df:
-        df = df[df["SC_size"].astype(float).fillna(10) == 10]
+        df = df[df["SC_size"].astype(float).fillna(args.sc_size) == args.sc_size]
     if "t_end" in df:
         df = df[df["t_end"].astype(float).fillna(30000) == 30000]
     #
@@ -259,14 +262,28 @@ def main():
                   markeredgecolor="white", alpha=0.45 if s in FADED else 1.0,
                   linestyle="--" if s in FADED else "-", label=_series_label(s))
            for s in order]
-    plat = [
-        Line2D([], [], color="#555555", lw=2, marker="o", ms=7,
-               markeredgecolor="white", label="JAX, GPU"),
-        Line2D([], [], color="#555555", lw=0, marker="o", mfc="none", ms=9, mew=2,
-               label="JAX, CPU (same code)"),
-        Line2D([], [], color="#555555", lw=0, marker="x", ms=7, mew=1.8,
-               label="PyMC, CPU (other framework)"),
+    # Filtered to what `df` (the already sc_size/t_end/G-selected data for THIS run)
+    # actually contains: an 88-node, GPU-only campaign has no jax-cpu or pymc-cpu rows
+    # at all, so those two markers used to appear in the key with nothing in any panel
+    # ever drawn that way (see fig:smc_scaling's own caption: "the host-side CPU/PyMC
+    # comparison... is not repeated here").
+    _plat_all = [
+        ("gpu", Line2D([], [], color="#555555", lw=2, marker="o", ms=7,
+                       markeredgecolor="white", label="JAX, GPU")),
+        ("jax_cpu", Line2D([], [], color="#555555", lw=0, marker="o", mfc="none", ms=9,
+                           mew=2, label="JAX, CPU (same code)")),
+        ("pymc_cpu", Line2D([], [], color="#555555", lw=0, marker="x", ms=7, mew=1.8,
+                            label="PyMC, CPU (other framework)")),
     ]
+    _present = {"gpu": (df["platform"] == "gpu").any(),
+               "jax_cpu": ((df["platform"] == "cpu") & (df["framework"] != "pymc")).any(),
+               "pymc_cpu": ((df["platform"] == "cpu") & (df["framework"] == "pymc")).any()}
+    plat = [h for key, h in _plat_all if _present[key]]
+    # A single surviving entry ("JAX, GPU" alone) would say "this is JAX, GPU" when
+    # every point in every panel already is -- not a key, noise -- so the whole
+    # platform legend is dropped rather than thinned to one entry.
+    if len(plat) <= 1:
+        plat = []
     # One key below the panels rather than two inside them. The bottom strip is reserved
     # by tight_layout's `rect` BEFORE the legend is placed -- calling subplots_adjust
     # afterwards fights tight_layout and the key lands on top of the x labels. Three
