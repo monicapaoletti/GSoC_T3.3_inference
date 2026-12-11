@@ -16,6 +16,10 @@ results/*
 !results/inference_grid_search_and_optimization/**
 !results/montecarlo_algorithms_benchmarking/
 !results/montecarlo_algorithms_benchmarking/**
+# Selected paper figures, copied here (not regenerated) so the repo's own README/docs
+# can reference them without depending on paper/ (a separate, gitignored Overleaf clone).
+!results/paper_figures/
+!results/paper_figures/**
 
 scripts/notebooks/tutorial*
 scripts/noteboooks/test.nc
