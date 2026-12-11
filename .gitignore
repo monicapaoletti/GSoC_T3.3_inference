@@ -1,5 +1,6 @@
 __pycache__/
 .claude/
+CLAUDE.md
 scripts/functions/lurm*
 scripts/functions/config.py
 scripts/functions/test1.py
