@@ -232,14 +232,3 @@ scale, and the SLURM scripts are the production-scale versions of it.
 | `make_presentation.py` | **Source of truth for the slide deck** (`GSoC_T3.3_paper_presentation.pptx`): one slide per figure, walking through the paper. Any change to the deck goes into this script *and* regenerates the `.pptx`, never the other way around. | `python make_presentation.py`. |
 | `make_results_slides.py` | A three-slide status-update deck specifically on the n=88 results (used for interim progress updates, not the full deck). | `python make_results_slides.py`. |
 | `make_intro_figures.py` | Two small schematic figures for the deck's introductory slide. | `python make_intro_figures.py`. |
-
-### Larter–Breakspear side comparison (Leonardo-only)
-
-Kept for now; flagged for eventual removal once the comparison is written up — not part of
-the MPR/G-inference pipeline above.
-
-| File | What it is | How to use it |
-|---|---|---|
-| `lb_jax.py` | Larter–Breakspear whole-brain model in JAX, ported to be bit-comparable with an EBRAINS/TVB CUDA reference kernel (not the textbook Larter/Breakspear equations). | `import lb_jax`. |
-| `lb_quick_compare.py` | One LB simulation from the CUDA kernel and from `lb_jax.py`, plotted side by side. | `python lb_quick_compare.py --help`. |
-| `bench_lb_cuda_vs_jax.py` | Runtime/accuracy comparison between the CUDA kernel and `lb_jax.py` on the same GPU. | `python bench_lb_cuda_vs_jax.py --help`. |
