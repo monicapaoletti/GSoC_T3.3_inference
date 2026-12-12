@@ -7,8 +7,7 @@ GPU-batched execution. Built during Google Summer of Code 2025 (INCF), mentors M
 Hashemi, Katya Zossimova and Daniele Marinazzo. See `GSoC_final_submission.md` for the
 formal submission writeup.
 
-This README is a short version of the paper (`paper/`, a separate Overleaf project not
-tracked in this repo — see [The paper](#the-paper)) with figures pulled from
+This README walks through the model and the headline results, with figures pulled from
 `results/paper_figures/`, followed by a full reference for every script in
 `scripts/functions/`.
 
@@ -105,16 +104,12 @@ GSoC_T3.3_inference/
 │   ├── functions/           # Core simulation, inference and plotting code (see below)
 │   └── campaigns/           # Cluster-specific SLURM/bash drivers for the real campaigns;
 │                            #   see scripts/campaigns/README.md for per-script rationale
-├── paper/                   # Gitignored clone of the Overleaf manuscript project
-├── container/               # Pinned environment: laptop dev container + cluster image;
-│                            #   see container/HOWTO.md
-├── GSoC_final_submission.md
-└── CLAUDE.md                # Working notes for AI-assisted development on this repo
+└── GSoC_final_submission.md
 ```
 
 ### Tutorial notebooks (`scripts/notebooks/`)
 
-Three polished notebooks, each self-contained and runnable from a laptop. Every cell
+Three notebooks, each self-contained and runnable from a laptop. Every cell
 caches its outputs under `results/<notebook_name>/`: it first looks for the cached file
 and only re-runs the simulation if it is missing, so re-running a notebook top-to-bottom
 after the first time is fast.
@@ -131,24 +126,6 @@ after the first time is fast.
   the real campaigns do), just with a small network and small sampler budgets, covering
   all six samplers, both features, and a 2-D SBC run. Read this one first if you want to
   know how to run the actual code yourself.
-
-## The paper
-
-`paper/` is a separate, gitignored Overleaf clone (it will not compile locally —
-`elsarticle.cls` is missing). Tables and figures under it are generated, not hand-written:
-regenerate them with `scripts/functions/make_paper_assets.py` (and the individual
-`plot_*.py` scripts below), not by editing the `.tex`/`.png` output directly.
-
-## Cloned before 2026-09-20?
-
-The history was rewritten (commit authors only — no file content changed), so `git pull`
-will not work. Instead:
-
-```bash
-git fetch origin
-git reset --hard origin/main                      # no local commits (discards local changes)
-git rebase --onto origin/main <base> <branch>     # or this, to keep local commits
-```
 
 ## `scripts/functions/` reference
 
@@ -224,11 +201,3 @@ scale, and the SLURM scripts are the production-scale versions of it.
 | `make_workflow_diagram.py` | Builds paper Fig. 4: the computational-workflow box diagram for the Experimental Setup section. | `python make_workflow_diagram.py --out <dest>`. |
 | `make_paper_assets.py` | Aggregates every benchmark CSV (`master_results.csv`) into the paper's recovery/accuracy/calibration/SBC figures and LaTeX tables in one pass — the main results→manuscript pipeline. | `python make_paper_assets.py --results <results_root> --out <paper_dir>`. Run with `~/anaconda3/envs/myenv/bin/python` per `CLAUDE.md`. |
 | `make_paper_figures.sh` | The figure-by-figure regeneration recipe mapping every `\includegraphics` in `main.tex` to the exact command that produces it (default: fast figures from stored measurements + `git commit`/push to Overleaf; `--slow` also re-runs the simulations behind Figs. 1–2/eta sweeps; `--no-publish` skips the Overleaf push). Predates the Fig. 1 phase-diagram insertion, so its figure-number comments lag the current numbering — the mapping of script→output file is still correct. | `bash make_paper_figures.sh --no-publish` to check locally before ever pushing. |
-
-### Slide deck and intro figures
-
-| File | What it is | How to use it |
-|---|---|---|
-| `make_presentation.py` | **Source of truth for the slide deck** (`GSoC_T3.3_paper_presentation.pptx`): one slide per figure, walking through the paper. Any change to the deck goes into this script *and* regenerates the `.pptx`, never the other way around. | `python make_presentation.py`. |
-| `make_results_slides.py` | A three-slide status-update deck specifically on the n=88 results (used for interim progress updates, not the full deck). | `python make_results_slides.py`. |
-| `make_intro_figures.py` | Two small schematic figures for the deck's introductory slide. | `python make_intro_figures.py`. |
