@@ -2,9 +2,6 @@ __pycache__/
 .claude/
 CLAUDE.md
 
-# Local-only environment pinning (laptop dev container + cluster image). Not needed to
-# run the code -- there's no data to protect here (see CLAUDE.md's Data section) -- kept
-# on disk for Monica's own reproducible setup, not tracked.
 container/
 scripts/functions/lurm*
 scripts/functions/config.py
@@ -14,55 +11,39 @@ scripts/functions/test3.py
 scripts/functions/mpr_pytensor_model.py
 
 results/*
-# Everything under results/ is a local run output EXCEPT the three notebooks'
-# reproducibility folders (mpr_jax.ipynb, inference_grid_search_and_optimization.ipynb,
-# montecarlo_algorithms_benchmarking.ipynb each save into results/<their own name>/).
+
 !results/mpr_jax/
 !results/mpr_jax/**
 !results/inference_grid_search_and_optimization/
 !results/inference_grid_search_and_optimization/**
 !results/montecarlo_algorithms_benchmarking/
 !results/montecarlo_algorithms_benchmarking/**
-# Selected paper figures, copied here (not regenerated) so the repo's own README/docs
-# can reference them without depending on paper/ (a separate, gitignored Overleaf clone).
+
 !results/paper_figures/
 !results/paper_figures/**
 
 scripts/notebooks/tutorial*
 de_model
 
-# Editor/notebook scratch noise, not read by anything.
 .ipynb_checkpoints/
 scripts/notebooks/test.nc
 scripts/notebooks/ciao.nc.npy
-# Stale local duplicates left over from before these lived in scripts/functions/ and
-# data/ respectively -- no current notebook imports/reads them from here.
+
 scripts/notebooks/mpr.py
 scripts/notebooks/funcs.py
 scripts/notebooks/weights_88.txt
 
-# data/connectivity_88(1)/ is an incomplete accidental duplicate of data/connectivity_88/
-# (only has weights_88.txt, missing the other 5 files); model_dynamics_sweep_11G.zip is
-# redundant with the already-unzipped model_dynamics_sweep_11G/ the notebook reads from.
 data/connectivity_88(1)/
 data/model_dynamics_sweep_11G.zip
 
-# Orphaned asset: not referenced by make_presentation.py or any other script yet.
 images/sissa_logo.png
-# The built deck: make_presentation.py is the source of truth (see CLAUDE.md), the
-# .pptx is a regenerable build artifact like the paper figures, not tracked here.
+
 GSoC_T3.3_paper_presentation.pptx
 
-# Pre-sweep benchmark archive and an unrelated, self-contained tutorial package (its own
-# mpr_jax.py/utils.py) that happen to sit inside this repo but are not part of it.
 benchmark_archive_pre_sweep_20260722/
 scripts/notebooks/brain_hack_tutorial/
 scripts/notebooks/images/
 
-# Early exploratory notebooks that predate the three polished, documented ones
-# (mpr_jax.ipynb, inference_grid_search_and_optimization.ipynb,
-# montecarlo_algorithms_benchmarking.ipynb) -- kept on disk for reference, not part of
-# the submission.
 scripts/notebooks/benchmark_samplers.ipynb
 scripts/notebooks/gradient_free_samplers.ipynb
 scripts/notebooks/inference_with_customized_op.ipynb
@@ -74,11 +55,7 @@ scripts/notebooks/mpr_jax_inference_first_attempt.ipynb
 scripts/notebooks/mpr_jax_pymc.ipynb
 scripts/notebooks/smallSC_inferG_optim.ipynb
 
-# Overleaf paper (separate git remote, cloned locally)
 paper/
 
-# Colleague's reference SBI pipeline (van der Vlag, read-only, never modified) and the
-# new LB benchmark scripts built against it -- neither is part of this repo; copied
-# manually to Leonardo, never pushed to GitHub.
 lb_sbi_ref*/
 lb_benchmark/
