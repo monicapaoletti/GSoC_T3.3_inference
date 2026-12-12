@@ -1,6 +1,11 @@
 __pycache__/
 .claude/
 CLAUDE.md
+
+# Local-only environment pinning (laptop dev container + cluster image). Not needed to
+# run the code -- there's no data to protect here (see CLAUDE.md's Data section) -- kept
+# on disk for Monica's own reproducible setup, not tracked.
+container/
 scripts/functions/lurm*
 scripts/functions/config.py
 scripts/functions/test1.py
