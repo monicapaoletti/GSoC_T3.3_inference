@@ -59,3 +59,22 @@ paper/
 
 lb_sbi_ref*/
 lb_benchmark/
+
+# removed from git during the 2026-12 cleanup, kept locally only
+scripts/functions/benchmark_compare.py
+scripts/functions/calib_diagnostics.py
+scripts/functions/debugging_pymc.py
+scripts/functions/eta_regime_map.py
+scripts/functions/forward_model.py
+scripts/functions/grad_regime_probe.py
+scripts/functions/mpr_fc_fcd.py
+scripts/functions/mpr_jax_20251129.py
+scripts/functions/mpr_jax_diff.py
+scripts/functions/mpr_jax_old.py
+scripts/functions/particle_diagnostics.py
+scripts/functions/plot_grad_regime.py
+scripts/functions/plot_nuts_scaling.py
+scripts/functions/plot_phase_plane.py
+scripts/functions/plot_sim_speedup.py
+scripts/functions/plot_smc_scaling.py
+scripts/notebooks/mpr_jax_parsweep_wholebrain.ipynb
