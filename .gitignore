@@ -60,7 +60,6 @@ paper/
 lb_sbi_ref*/
 lb_benchmark/
 
-# removed from git during the 2026-12 cleanup, kept locally only
 scripts/functions/benchmark_compare.py
 scripts/functions/calib_diagnostics.py
 scripts/functions/debugging_pymc.py
