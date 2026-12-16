@@ -14,6 +14,24 @@
 #   QUICK=1 LB_JAX_DIR=<dir> sbatch --account=EUHPC_B40_021 --time=00:20:00 --export=ALL lb_bench.sh
 #   optional QUICK_ARGS="--t_ms 5000 --G 0.3 --own_noise"
 #
+# Pure scaling sweep (time vs batch size only, skip the equivalence tests which are
+# already covered by scripts/functions/lb_reference_compare.py -- no GPU needed there):
+#   LB_JAX_DIR=<dir> BENCH_ARGS="--skip T1 T2 T3 \
+#       --batches 10 100 1000 10000 100000 1000000 10000000 100000000 1000000000 10000000000" \
+#     sbatch --account=EUHPC_B40_021 --time=04:00:00 --export=ALL lb_bench.sh
+#   This WILL stop short of 10^10 -- that's one simulation's state for 68 regions times
+#   however many GB per simulation, and no GPU (or host) holds that many at once. It's
+#   meant to: the sweep breaks cleanly at the first batch that OOMs (on either backend)
+#   and every batch that succeeded before that is already flushed to lb_bench.json/
+#   timing.png, not lost -- see the "shared_init/cuda.params inside the try" note in
+#   bench_lb_cuda_vs_jax.py's timing(). Bump --time above if the smaller batches alone
+#   would otherwise run past it; the job just stops wherever it's killed either way, with
+#   partial results intact on disk.
+#
+# --conn_dir defaults to the Berlin 68-region connectome (lb_jax.py's own docstring: the
+# one actually needed to match the checkpoint, not this repo's n=10/n=88 SC) at its
+# location under mvanderv's folder; override only if that moves.
+#
 # The kernel file is only READ; the noise-injecting variant is built in memory.
 #SBATCH --job-name=lb_bench
 #SBATCH --partition=boost_usr_prod

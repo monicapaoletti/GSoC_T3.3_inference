@@ -46,8 +46,9 @@ def _pow2_ticks(ax, lo, hi, want=4):
 
 def style(ax, xlabel, ylabel, title):
     ax.set_xscale("log", base=2); ax.set_yscale("log")
-    ax.set_xlabel(xlabel); ax.set_ylabel(ylabel)
-    ax.set_title(title, pad=8, color=INK, fontsize=9.5)
+    ax.set_xlabel(xlabel, fontsize=8.5); ax.set_ylabel(ylabel, fontsize=8.5)
+    ax.set_title(title, pad=8, color=INK, fontsize=8.5)
+    ax.tick_params(labelsize=8.0)
     ax.grid(True, which="major", color=GRID, lw=0.8, alpha=0.7, zorder=0)
     ax.set_axisbelow(True)
     for s in ("top", "right"):
@@ -55,7 +56,7 @@ def style(ax, xlabel, ylabel, title):
 
 def label_end(ax, x, y, text, colour):
     ax.annotate(text, (x, y), textcoords="offset points", xytext=(7, 0),
-                color=colour, fontsize=8.5, va="center", weight="bold")
+                color=colour, fontsize=7.5, va="center", weight="bold")
 
 def main():
     ap = argparse.ArgumentParser()
@@ -70,8 +71,9 @@ def main():
         v.sort()
 
     # Authored at the text width so \includegraphics does not rescale it; three
-    # panels in 6.5in are narrow, so the height is raised to keep them square-ish.
-    fig, axes = plt.subplots(1, 3, figsize=paper_style.grid_figsize(1, 3, 1.0, 1.35))
+    # panels in 6.5in are narrow, so the height is raised to keep them square-ish
+    # (bumped from 1.35: more room for a figure this label-dense without crowding).
+    fig, axes = plt.subplots(1, 3, figsize=paper_style.grid_figsize(1, 3, 1.0, 1.55))
 
     # (a) raw: the peak MOVES with the node count
     for sc in sorted(by_sc):
@@ -91,10 +93,13 @@ def main():
                      markeredgecolor=SURFACE, markeredgewidth=1.4, zorder=3)
         label_end(axes[1], (b * sc)[-1], y[-1], f"{sc} nodes", HUES[sc])
     axes[1].axvline(640, color=INK2, ls="--", lw=1.8, zorder=2)
-    axes[1].annotate("$B\\times N \\approx 640$", (640, axes[1].get_ylim()[0]),
-                     textcoords="offset points", xytext=(8, 14), color=INK2, fontsize=13)
     style(axes[1], "batch $\\times$ nodes  ($B\\,N$)", "throughput (evaluations/s)",
           "(b) Peaks align at $BN\\approx640$\n(levels differ by network size)")
+    # Must come AFTER style() sets the log y-scale: read before it, get_ylim()[0] was the
+    # LINEAR autoscale floor (near/below zero), which is an invalid, off-screen position
+    # once the axis turns log -- the annotation silently vanished.
+    axes[1].annotate("$B\\times N \\approx 640$", (640, axes[1].get_ylim()[0]),
+                     textcoords="offset points", xytext=(8, 50), color=INK2, fontsize=8.5)
 
     # (c) control: core count changes nothing
     for tag, name, col in (("full", "64 cores", "#2a78d6"), ("cores16", "16 cores", "#eb6834")):

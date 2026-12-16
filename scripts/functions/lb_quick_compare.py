@@ -36,8 +36,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--kernel", required=True)
     ap.add_argument("--lb_jax_dir", default=HERE)
-    ap.add_argument("--conn_dir", default=os.path.join(bl.REPO, "data", "connectivity_88"))
-    ap.add_argument("--weights_norm", choices=["max", "none"], default="max")
+    ap.add_argument("--conn_dir",
+                    default="/leonardo_work/EUHPC_B40_021/mvanderv/tvbSBI/tvbgpu/data/"
+                            "connectivity_zerlaut_68_newcentres.zip",
+                    help="see bench_lb_cuda_vs_jax.py's --conn_dir: a directory or a "
+                         "connectome .zip, Berlin 68-region by default, not this repo's "
+                         "own n=10/n=88 SC")
+    ap.add_argument("--weights_norm", choices=["max", "none"], default="none")
     ap.add_argument("--t_ms", type=float, default=2000.0, help="simulated time (dt in ms)")
     ap.add_argument("--dt", type=float, default=0.05)
     ap.add_argument("--speed", type=float, default=5.0)

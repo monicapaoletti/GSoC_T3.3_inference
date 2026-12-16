@@ -164,13 +164,16 @@ def main():
         rows = [(args.G[0], e, f"$\\eta$={e}") for e in args.eta]
     else:
         sweep, fixed = "G", f"$\\eta$={args.eta[0]}"
-        rows = [(g, args.eta[0], f"G={g}") for g in args.G]
+        # $G^\star$, not bare $G$: each row is one FIXED, specific value used to generate
+        # that row's simulation -- exactly the case main.tex's own G-vs-G* convention
+        # (Sec. 2.1) assigns to $G^\star$, and the caption already calls it that.
+        rows = [(g, args.eta[0], rf"$G^\star={g:g}$") for g in args.G]
 
     # State name shown on its own row underneath the G value, keyed on the standard
     # benchmark G grid only -- a label for the reader, not a detector, so it says nothing
-    # for a G value outside the two exemplars named. Matches the model's own term for its
-    # two stable foci (Sec. "Whole-brain network model": low-rate "down" / high-rate "up").
-    STATE_LABEL = {0.2: "down stability", 0.7: "up stability"}
+    # for a G value outside the three exemplars named: the two stable foci (low-rate
+    # "down" / high-rate "up") and the bistable switching regime between them.
+    STATE_LABEL = {0.2: "down-state", 0.5: "bi-stable", 0.7: "up-state"}
 
     # Layout and styling follow the mpr_jax.ipynb `plot_fc_fcd` cell this script is the
     # standalone version of: traces stacked on the LEFT (firing rate above BOLD), FC and
@@ -233,7 +236,7 @@ def main():
         ax_title = fig.add_subplot(row_gs[0])
         ax_title.axis("off")
         state_label = STATE_LABEL.get(G) if sweep == "G" else None
-        title = f"{rlabel}  ({state_label})" if state_label else rlabel
+        title = f"{rlabel} ({state_label})" if state_label else rlabel
         ax_title.text(0.5, 0.0, title, ha="center", va="bottom", fontsize=9.5)
 
         # Content row: traces on the LEFT, FC/FCD square matrices on the RIGHT. FC/FCD

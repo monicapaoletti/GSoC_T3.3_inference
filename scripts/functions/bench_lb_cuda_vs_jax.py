@@ -72,9 +72,20 @@ def parse_args():
     ap.add_argument("--kernel", required=True, help="path to larter_breakspear2.c")
     ap.add_argument("--lb_jax_dir", default=HERE,
                     help="directory holding the lb_jax.py to test (default: next to this script)")
-    ap.add_argument("--conn_dir", default=os.path.join(REPO, "data", "connectivity_88"))
-    ap.add_argument("--weights_norm", choices=["max", "none"], default="max",
-                    help="max: W / W.max() (TVB-style); none: raw streamline counts")
+    ap.add_argument("--conn_dir",
+                    default="/leonardo_work/EUHPC_B40_021/mvanderv/tvbSBI/tvbgpu/data/"
+                            "connectivity_zerlaut_68_newcentres.zip",
+                    help="directory with weights.txt/tract_lengths.txt, OR a connectome "
+                         ".zip read directly (default: the Berlin 68-region connectome "
+                         "lb_jax.py's own docstring says is required to match the "
+                         "checkpoint -- NOT this repo's own n=10/n=88 SC, which is a "
+                         "different network built for the MPR model, not LB)")
+    ap.add_argument("--weights_norm", choices=["max", "none"], default="none",
+                    help="max: W / W.max() (TVB-style); none: raw streamline counts, "
+                         "column-normalized by ParLB.create itself (the LB driver's own "
+                         "convention -- default, since --conn_dir now defaults to a "
+                         "connectome meant for that convention, not the max-normalised "
+                         "one this flag was originally added for)")
     ap.add_argument("--dt", type=float, default=0.05)
     ap.add_argument("--speed", type=float, default=5.0, help="conduction speed; must be > 0")
     ap.add_argument("--G", type=float, default=0.5)
@@ -111,11 +122,30 @@ def parse_args():
 # --------------------------------------------------------------------------- setup
 
 def load_connectome(conn_dir, norm="none"):
-    W = np.loadtxt(os.path.join(conn_dir, "weights.txt"))
+    """`conn_dir` is either a plain directory holding weights.txt/tract_lengths.txt
+    (this repo's own n=10/n=88 SC), or a path to a van-der-Vlag-style connectome .zip
+    (e.g. connectivity_zerlaut_68_newcentres.zip, one level of nesting under a
+    `*_Connectivity/` folder inside the archive) -- read directly, no extraction step
+    needed. lb_jax.py's own docstring requires the Berlin 68-region connectome to match
+    the checkpoint this comparison validates against; this repo's 88-node SC is a
+    DIFFERENT network and only meaningful for this repo's own MPR model, not LB."""
+    if str(conn_dir).endswith(".zip"):
+        import io
+        import zipfile
+        with zipfile.ZipFile(conn_dir) as z:
+            wname = next(n for n in z.namelist() if n.endswith("weights.txt"))
+            lname = next(n for n in z.namelist() if n.endswith("tract_lengths.txt"))
+            with z.open(wname) as f:
+                W = np.loadtxt(io.BytesIO(f.read()))
+            with z.open(lname) as f:
+                L = np.loadtxt(io.BytesIO(f.read()))
+    else:
+        W = np.loadtxt(os.path.join(conn_dir, "weights.txt"))
+        L = np.loadtxt(os.path.join(conn_dir, "tract_lengths.txt"))
     if norm == "max":
         W = W / W.max()
     W = W.astype(np.float32)
-    L = np.loadtxt(os.path.join(conn_dir, "tract_lengths.txt")).astype(np.float32)
+    L = L.astype(np.float32)
     assert W.shape == L.shape and W.shape[0] == W.shape[1], (W.shape, L.shape)
     return W, L
 
@@ -375,9 +405,18 @@ def timing(lb, cuda, P, a, nn, results):
     rows = []
     rng = np.random.default_rng(a.seed + 2)
     for B in a.batches:
-        V, W, Z, eta = shared_init(rng, nn, B)
-        p = cuda.params(B, a)
+        # shared_init/cuda.params are HOST-side allocations and must be inside the try
+        # too: at B in the billions (a wide --batches sweep like 10^1..10^10 will reach
+        # sizes no GPU or host could hold long before B=10^10) these raise their own
+        # uncaught MemoryError, which used to crash the whole run before even reaching
+        # the GPU call below -- losing every smaller-batch row already collected, since
+        # results were previously only written to disk once, at the very end of main().
+        # Now both the host allocation and the GPU run share one guard, and every
+        # successful row is flushed to `a.out` immediately below, so a crash at some
+        # huge batch leaves the partial sweep on disk rather than nothing at all.
         try:
+            V, W, Z, eta = shared_init(rng, nn, B)
+            p = cuda.params(B, a)
             cuda.run(p, a.chunk, a.chunk)                              # warm-up launch
             tcs = []
             for _ in range(a.reps):
@@ -416,8 +455,10 @@ def timing(lb, cuda, P, a, nn, results):
         rows.append(row)
         print(f"[timing] B={B:5d}  cuda {tc:8.2f}s  jax-gpu {tj:8.2f}s"
               + (f"  jax-cpu {row['jax_cpu_s']:8.2f}s" if "jax_cpu_s" in row else ""), flush=True)
-    results["timing"] = {"steps": a.time_steps, "simulated_ms": a.time_steps * a.dt,
-                         "cuda_compile_s_both_modules": cuda.compile_s, "rows": rows}
+        results["timing"] = {"steps": a.time_steps, "simulated_ms": a.time_steps * a.dt,
+                             "cuda_compile_s_both_modules": cuda.compile_s, "rows": rows}
+        with open(os.path.join(a.out, "lb_bench.json"), "w") as fh:
+            json.dump(results, fh, indent=1, default=str)      # incremental: see note above
     plot_timing(results["timing"], a.out)
 
 

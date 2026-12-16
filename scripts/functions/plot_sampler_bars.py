@@ -89,10 +89,19 @@ def main():
         lo, hi = ax.get_ylim()
         ax.set_ylim(lo, hi * 6)   # room for the rotated value labels
 
-    handles = [plt.Rectangle((0, 0), 1, 1, color=GPU), plt.Rectangle((0, 0), 1, 1, color=CPU)]
-    fig.tight_layout(rect=(0, 0.05, 1, 1))
-    fig.legend(handles, ["GPU", "CPU"], frameon=False, ncol=2, loc="lower center",
-               bbox_to_anchor=(0.5, 0.0), fontsize=9.5)
+    # Only the platforms actually drawn: an all-GPU benchmark (e.g. the n=88 campaign,
+    # which runs --gpu_only) has no CPU bars, and a two-entry legend offering a CPU
+    # swatch nothing in the figure uses is noise, not a key.
+    present_plats = [p for p in ("gpu", "cpu") if p in plats]
+    if len(present_plats) > 1:
+        handles = [plt.Rectangle((0, 0), 1, 1, color=GPU if p == "gpu" else CPU)
+                   for p in present_plats]
+        fig.tight_layout(rect=(0, 0.05, 1, 1))
+        fig.legend(handles, [p.upper() for p in present_plats], frameon=False,
+                   ncol=len(present_plats), loc="lower center",
+                   bbox_to_anchor=(0.5, 0.0), fontsize=9.5)
+    else:
+        fig.tight_layout()
 
     os.makedirs(a.out, exist_ok=True)
     out = os.path.join(a.out, a.name)

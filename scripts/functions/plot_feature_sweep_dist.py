@@ -125,8 +125,15 @@ def main():
         ax.set_xticklabels(xticklabels, fontsize=8.5)
         ax.set_xlim(0.3, len(args.G) + 0.7)
         ax.set_title(label, fontsize=9.0)
-    fig.supxlabel(r"coupling $G$", fontsize=9.5, y=0.02)
-    fig.tight_layout(rect=[0, 0.05, 1, 1])
+    # tight_layout's rect is silently ignored here (it warns "axes not compatible with
+    # tight_layout", apparently over the supxlabel), so the bottom margin was still
+    # whatever tight_layout picked on its own -- not enough room for the x tick labels
+    # (0.2/0.5/0.7) below each panel AND the shared "coupling G" supxlabel below that, so
+    # the two overlapped. subplots_adjust sets the margin directly and is not subject to
+    # that silent override.
+    fig.tight_layout()
+    fig.subplots_adjust(bottom=0.26)
+    fig.supxlabel(r"coupling $G$", fontsize=9.5, y=0.04)
     fv = os.path.join(args.out, "feature_sweep_violin.png")
     fig.savefig(fv, dpi=300); plt.close(fig)
     print("wrote", fv)
@@ -145,8 +152,9 @@ def main():
         ax.set_xticklabels(xticklabels, fontsize=8.5)
         ax.set_xlim(0.3, len(args.G) + 0.7)
         ax.set_title(label, fontsize=9.0)
-    fig.supxlabel(r"coupling $G$", fontsize=9.5, y=0.02)
-    fig.tight_layout(rect=[0, 0.05, 1, 1])
+    fig.tight_layout()
+    fig.subplots_adjust(bottom=0.26)
+    fig.supxlabel(r"coupling $G$", fontsize=9.5, y=0.04)
     fb = os.path.join(args.out, "feature_sweep_box.png")
     fig.savefig(fb, dpi=300); plt.close(fig)
     print("wrote", fb)

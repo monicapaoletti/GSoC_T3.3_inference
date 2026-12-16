@@ -18,16 +18,28 @@ checkpoint this port targets:
       the record, and a corrected `phi`-based variant is a one-line change in `f_lb` if
       ever comparing against a *future* re-trained checkpoint instead.
 
-  Long-range coupling uses raw V_j, not QV(V_j): TVB's documented/recommended LB coupling
-      is a sigmoid ("HBT") of the source membrane potential, and van der Vlag confirmed
-      the kernel that produced this checkpoint was instead run with raw V_j ("for the
-      other project we set this to raw V, but that has some effect on its dynamics. I
-      will reintroduce the HBT coupling" -- i.e. a future fix, not yet in this
-      checkpoint). `_coupling` below uses raw V to match the checkpoint.
+  Long-range coupling uses QV(V_j) (TVB's documented/recommended sigmoid "HBT"
+      coupling), NOT raw V_j. This reverses what this module said until 2026-12-16: van
+      der Vlag's 2026-12-03 verbal answer said raw V_j was used for this checkpoint,
+      with HBT coupling reintroduced only as a FUTURE change. The pinned, checksummed
+      reference bundle `lb-portable-20261205-v1` (job 66183909, two days later) shows
+      he had already made that change -- its kernel source applies QV() to the coupling
+      term unconditionally, with no raw-V code path at all. Being newer and
+      hash-verified, it supersedes the earlier verbal answer. `_coupling` below uses
+      QV(V) accordingly; see `lb_reference_compare.py`, which reproduces this exact
+      kernel's own archived output and is what caught the discrepancy.
 
   SC weights are column-normalized before use: `weights[i,j] / (sum_i weights[i,j] +
       1e-12)`, confirmed from `model_driver_LarterBreakspear.py:84`. Applied in
       `ParLB.create` below.
+
+  The OU noise step on V used Euler-Maruyama until compared against the pinned
+  `lb-portable-20261205-v1` reference bundle (2026-12-16): the kernel's own update is
+  the EXACT OU integrator (`decay=exp(-dt/tau_eta)`, `eta_next = decay*eta +
+  sigma*sqrt(1-decay**2)*normal`), not its first-order Euler approximation. At this
+  model's actual dt/tau_eta ratio the two are not close (see `lb_step` below). Fixed
+  here; this was not caught by the earlier coupling/dW verification, which never
+  exercised the noisy case against a pinned ground-truth trace.
 
   The 7 per-run/inferable parameters (`params_pwi(0..6)` in the kernel) and their actual
   SBI prior bounds (`SBI_metrics_driver.py`'s `prior_ranges`, confirmed 2026-12-03):
@@ -118,34 +130,53 @@ def f_lb(V, W, Z, c0, P):
 
 def _coupling(V_hist, t_idx, P):
     """
-    Delayed long-range coupling, c0_i = G * sum_j weights[i,j] * V_j(t - delay_ij) --
-    raw V, not QV(V): confirmed (2026-12-03) that the kernel run which produced the SBI
-    checkpoint used raw V for this term, not TVB's recommended sigmoid ("HBT") coupling
-    (see module docstring). `V_hist` is the circular history buffer, shape (nh, nn);
-    row (t_idx - delay) % nh holds V at that past step. When P.nh == 1 (instantaneous
-    mode, delay_steps all 0) this collapses exactly to G * weights @ V_now -- no separate
-    code path needed.
+    Delayed long-range coupling, c0_i = G * sum_j weights[i,j] * QV(V_j(t - delay_ij)).
+
+    Was raw V_j (no sigmoid) until the pinned `lb-portable-20261205-v1` reference
+    bundle's kernel source (job 66183909, checksummed, read directly) turned out to
+    apply QV() unconditionally in its coupling loop -- contradicting the 2026-12-03
+    verbal answer this module was originally built from. That answer described a
+    FUTURE change ("I will reintroduce the HBT coupling") which, two days later, this
+    pinned kernel shows he had already made; the Dec-5 bundle is newer and verified by
+    checksum, so it supersedes the Dec-3 claim. See lb_reference_compare.py, which
+    reproduces this kernel's own archived output and is what caught the discrepancy.
+    `V_hist` is the circular history buffer, shape (nh, nn); row (t_idx - delay) % nh
+    holds V at that past step. When P.nh == 1 (instantaneous mode, delay_steps all 0)
+    this collapses exactly to G * weights @ QV(V_now) -- no separate code path needed.
     """
     read_idx = jnp.mod(t_idx - P.delay_steps, P.nh)           # (nn, nn) int
     cols = jnp.broadcast_to(jnp.arange(P.nn), read_idx.shape)
     V_delayed = V_hist[read_idx, cols]                         # (nn, nn)
-    return P.G * jnp.sum(P.weights * V_delayed, axis=1)        # (nn,)
+    arg = jnp.clip((V_delayed - P.VT) / P.d_V, -20.0, 20.0)
+    QV_delayed = 0.5 * P.QV_max * (1.0 + jnp.tanh(arg))
+    return P.G * jnp.sum(P.weights * QV_delayed, axis=1)       # (nn,)
 
 
 def lb_step(carry, noise_t, P):
     """
-    One Heun step of (V, W, Z) plus one Euler-Maruyama step of the OU process etaV,
-    exactly as the CUDA kernel orders it: etaV is advanced FIRST (using the OLD etaV),
-    then that NEW etaV is what gets added to V after the Heun predictor/corrector --
-    not the pre-update value. Coupling is evaluated once per step (not re-evaluated at
-    the Heun predictor), matching the kernel.
+    One Heun step of (V, W, Z) plus one EXACT (not Euler-Maruyama) step of the OU
+    process etaV, exactly as the CUDA kernel orders it: etaV is advanced FIRST (using
+    the OLD etaV), then that NEW etaV is what gets added to V after the Heun
+    predictor/corrector -- not the pre-update value. Coupling is evaluated once per
+    step (not re-evaluated at the Heun predictor), matching the kernel.
+
+    The OU step itself was Euler-Maruyama until the Leonardo reference bundle
+    (lb-portable-20261205-v1, README "Arrays and units") spelled out the kernel's own
+    update: `decay = exp(-dt/tau_eta); eta_next = decay*eta + sigma*sqrt(1-decay**2)*
+    normal` -- the exact stationary-variance-preserving OU integrator, not its
+    first-order Euler approximation. The two only coincide as dt/tau_eta -> 0; at the
+    values this model actually runs at (dt=0.1, tau_eta=0.05, i.e. dt/tau_eta=2) they
+    are not close (Euler's "decay" factor is 1-dt/tau_eta = -1 here, vs the true
+    exp(-2) = 0.135), so this was a real, previously-uncaught divergence from the
+    kernel, independent of the coupling/dW issues already documented above.
     carry = (V, W, Z, etaV, V_hist, t_idx); noise_t = one (nn,) standard-normal draw.
     """
     V, W, Z, etaV, V_hist, t_idx = carry
 
     c0 = _coupling(V_hist, t_idx, P)
 
-    etaV_new = etaV + P.dt * (-P.theta * etaV) + jnp.sqrt(2.0 * P.theta * P.dt) * P.sigma_eta * noise_t
+    ou_decay = jnp.exp(-P.dt * P.theta)
+    etaV_new = ou_decay * etaV + P.sigma_eta * jnp.sqrt(1.0 - ou_decay ** 2) * noise_t
 
     k1V, k1W, k1Z = f_lb(V, W, Z, c0, P)
     Vt = V + P.dt * k1V
@@ -184,7 +215,18 @@ def integrate_lb(P, B, key, nt, record_bold=True, bold_decimate=10, bold_input="
     nn = P.nn
     key_eta, key_init = jax.random.split(key)
     V0, W0, Z0, eta0 = _initial_state(nn, key_init)
-    V_hist0 = jnp.tile(V0[None, :], (P.nh, 1))
+    # ZERO everywhere except row 0 (= V0), not V0 tiled across every row: the driver
+    # that produced the pinned reference trace (lb-portable-20261205-v1) allocates the
+    # WHOLE delay buffer with `np.zeros(...)` and the kernel's own `i_step==0` block
+    # writes only row 0 -- every other row starts at zero and is only overwritten once
+    # the running simulation reaches it. Tiling V0 across every row instead makes every
+    # coupling lookup that reaches further back than the sim has actually run (i.e.
+    # effectively all of them for the first `nh` steps, and nh is in the thousands at
+    # this connectome's delays) read the wrong, non-zero value. Confirmed against the
+    # bundle's own `shared_traces.npy`: with V0 tiled, lb_jax disagreed with the
+    # archived CUDA output from the very first step; zero-filled, see lb_reference_
+    # compare.py for the actual agreement this produces.
+    V_hist0 = jnp.zeros((P.nh, nn)).at[0].set(V0)
 
     noise = jax.random.normal(key_eta, (nt, nn))
 

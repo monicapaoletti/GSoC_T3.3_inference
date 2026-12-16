@@ -755,13 +755,13 @@ def _shared_legend(fig, axes, extra=None, ncol=None, fontsize=None):
                fontsize=fontsize, frameon=False, bbox_to_anchor=(0.5, -0.02))
 
 
-def _facet_axes(nrow=2, ncol=2, size=None):
+def _facet_axes(nrow=2, ncol=2, size=None, panel_aspect=0.82):
     # Authored at the on-page width (see paper_style): the panels are smaller in inches
     # than before but identical on the page, and the fonts are now chosen at the size
     # they are actually seen rather than being shrunk by \includegraphics.
     paper_style.use()
     fig, axes = plt.subplots(nrow, ncol,
-                             figsize=paper_style.grid_figsize(nrow, ncol, 1.0, 0.82),
+                             figsize=paper_style.grid_figsize(nrow, ncol, 1.0, panel_aspect),
                              sharex=True, sharey=True)
     return fig, np.atleast_1d(axes).ravel()
 
@@ -952,7 +952,10 @@ def fig_calibration(df, out_png, G=None):
     # treated as the bottom row, so it stripped the x tick labels and the axis title off
     # the panels that actually had data. Four combos still give exactly the old 2x2.
     _nrow, _ncol = (2, 2) if len(combos) > 2 else (1, max(len(combos), 1))
-    fig, axes = _facet_axes(_nrow, _ncol, size=(4.1, 3.5) if G is not None else (5.2, 4.1))
+    # Bigger canvas than the shared 0.82 default (smaller, correctly-proportioned labels
+    # on a taller, more legible figure): this is the main-text copy readers spend the
+    # most time on, unlike the per-coupling supplement copies.
+    fig, axes = _facet_axes(_nrow, _ncol, panel_aspect=0.82 if G is not None else 1.0)
     for ax, (stat, plat) in zip(axes, combos):
         sub = d[(d["which_stat"] == stat) & (d["platform"] == plat)]
         ax.plot([lo, hi], [lo, hi], "-", color="#999999", lw=1.2, zorder=1)
@@ -991,18 +994,20 @@ def fig_calibration(df, out_png, G=None):
         ax.set_xscale("log"); ax.set_yscale("log")
         ax.set_xlim(lo, hi); ax.set_ylim(lo, hi)
         ax.set_aspect("equal", adjustable="box")
-        ax.set_title(f"{stat}, {plat.upper()}", fontsize=10.5)
+        ax.set_title(f"{stat}, {plat.upper()}", fontsize=9.5)
+        ax.tick_params(labelsize=9.0)
         ax.grid(True, which="both", ls=":", alpha=0.4)
         for sp in ("top", "right"):
             ax.spines[sp].set_visible(False)
     axes[0].annotate("posterior covers its error", xy=(0.05, 0.90),
-                     xycoords="axes fraction", fontsize=9, color="#555555")
+                     xycoords="axes fraction", fontsize=8.5, color="#555555")
     axes[0].annotate("confidently wrong", xy=(0.42, 0.06),
-                     xycoords="axes fraction", fontsize=9, color="#555555")
+                     xycoords="axes fraction", fontsize=8.5, color="#555555")
     for ax in axes[len(combos):]:
         ax.set_visible(False)
     for ax in axes[:len(combos)]:
-        ax.set_xlabel(r"$|\Delta G|$"); ax.set_ylabel("posterior sd")
+        ax.set_xlabel(r"$|\Delta G|$", fontsize=9.5)
+        ax.set_ylabel("posterior sd", fontsize=9.5)
         ax.label_outer()
     # the hollow marker is a second encoding and needs its own key, not just a caption
     proxy = plt.Line2D([], [], marker="v", ms=7, linestyle="none", color="#777777",
@@ -1013,13 +1018,16 @@ def fig_calibration(df, out_png, G=None):
     _shared_legend(fig, axes[:len(combos)],
                    extra=(bh if len(bh) > 1 else [])
                          + [(proxy, "sd below reporting precision")],
-                   ncol=3,
-                   fontsize=9 if G is not None else None)
+                   ncol=3, fontsize=9)
     if G is not None:
         axes[0].text(0.02, 0.98, rf"$G^\star={_fmt(float(G), 2)}$",
                      transform=axes[0].transAxes, fontsize=9.5, color="#555555",
                      va="top", ha="left")
-    fig.tight_layout(rect=(0, 0.21, 1, 1))
+    # The main-text copy (G is None) uses a taller panel_aspect than the per-coupling
+    # supplement copies (see _facet_axes call above), so the same RESERVED FRACTION is
+    # now more absolute inches than the ~4 rows of legend need -- 0.17 keeps roughly the
+    # same inches reserved as 0.21 did at the old, shorter aspect.
+    fig.tight_layout(rect=(0, 0.21 if G is not None else 0.13, 1, 1))
     fig.savefig(out_png, dpi=300, bbox_inches="tight"); plt.close(fig)
     n_f = int(d["floored"].sum())
     print(f"wrote {out_png} ({len(d)} cells, {n_f} with sd below {_SD_FLOOR} marked as upper limits"
@@ -1134,7 +1142,7 @@ def fig_sbc_recovery(results_dirs, out_png):
         ax.annotate(f"{len(a)} replicates\n{cov:.0f}% of bars cover the truth",
                     xy=(0.04, 0.88), xycoords="axes fraction", fontsize=9.5,
                     color="#444444", va="top")
-    axes[0].set_ylabel(r"posterior mean $\hat G$")
+    axes[0].set_ylabel(r"estimated $\hat G$")
     fig.tight_layout()
     fig.savefig(out_png, dpi=300, bbox_inches="tight"); plt.close(fig)
     print(f"wrote {out_png} ({', '.join(f'{s_}:{len(a)}' for s_, _, a in panels)})")
@@ -1648,8 +1656,19 @@ def fig_recovery_vs_G(df, out_png):
     ncol = 2
     nrow = int(np.ceil(len(combos) / ncol))
     paper_style.use()
+    # width_frac was 0.8 while main.tex includes this at \linewidth (1.0): every label
+    # was therefore authored at 0.8x its final size and then stretched ~1.25x on the
+    # page, the exact mismatch paper_style exists to avoid. Matching width_frac to the
+    # actual on-page width fixes that inflation (smaller, correctly-sized labels) and
+    # gives the canvas more inches to work with (bigger figure) in the same move.
+    # panel_aspect raised from 0.70: with `ax.set_aspect("equal")` below (the axes carry
+    # square G-vs-G data), a box short enough for 0.70 left matplotlib padding the square
+    # plot area down to fit the width, i.e. a visibly small panel inside an
+    # under-filled box, with the (unchanged) point-sized fonts reading oversized next to
+    # it. 0.95 keeps each panel close to square -- matching the data it holds -- so the
+    # same canvas now renders as bigger panels, not more white space.
     fig, axes = plt.subplots(nrow, ncol,
-                             figsize=paper_style.grid_figsize(nrow, ncol, 0.8, 0.78),
+                             figsize=paper_style.grid_figsize(nrow, ncol, 1.0, 0.95),
                              sharex=True, sharey=True)
     axes = np.atleast_1d(axes).ravel()
 
@@ -1701,9 +1720,10 @@ def fig_recovery_vs_G(df, out_png):
                     alpha=0.45 if faded else 0.95,
                     zorder=2 if faded else 3,
                     label=_series_label(samp, fw), **st)
-        ax.set_title(f"{stat}, {plat.upper()}", fontsize=10.5)
+        ax.set_title(f"{stat}, {plat.upper()}", fontsize=8.5)
         ax.set_xlim(*lim); ax.set_ylim(*lim)
         ax.set_xticks(gs); ax.set_yticks(gs)
+        ax.tick_params(labelsize=8.0)
         ax.set_aspect("equal", adjustable="box")
         ax.grid(True, ls=":", alpha=0.4)
         for s in ("top", "right"):
@@ -1711,11 +1731,11 @@ def fig_recovery_vs_G(df, out_png):
     for ax in axes[len(combos):]:
         ax.set_visible(False)
 
-    ylab = r"posterior mean $\hat G$" if ycol == "G_hat" else r"$|\hat G - G^\star|$"
+    ylab = r"estimated $\hat G$" if ycol == "G_hat" else r"$|\hat G - G^\star|$"
     for ax in axes[len(combos) - ncol:len(combos)]:
-        ax.set_xlabel(r"true $G^\star$")
+        ax.set_xlabel(r"true $G^\star$", fontsize=8.5)
     for i in range(0, len(combos), ncol):
-        axes[i].set_ylabel(ylab)
+        axes[i].set_ylabel(ylab, fontsize=8.5)
 
     # Two keys, as in Fig. 4: hue = algorithm, marker = backend. The marker key is not
     # optional here even though the panels are already split by platform, because a CPU
@@ -1735,12 +1755,17 @@ def fig_recovery_vs_G(df, out_png):
         _t = [t for t in _ax.get_xticks() if _ax.get_xlim()[0] <= t <= _ax.get_xlim()[1]]
         if len(_t) > 2:                      # keep the ends only; the rest collided
             _ax.set_xticks([_t[0], _t[-1]])
-    fig.tight_layout(rect=(0, 0.16, 1, 1))
-    leg = fig.legend(handles=alg, frameon=False, fontsize=10,
+    # Reserved band shrunk from 0.16/-0.055/-0.145: the bigger canvas (see above) turned
+    # that same fraction into much more absolute white space between the axes and the
+    # legend than a single text row needs.
+    # w_pad pulls the panels themselves together -- tight_layout's default padding was
+    # tuned for the old, flatter panels and left a visible gap between the two squares.
+    fig.tight_layout(rect=(0, 0.13, 1, 1), w_pad=0.3)
+    leg = fig.legend(handles=alg, frameon=False, fontsize=8,
                      ncol=min(4, len(alg)), loc="lower center",
-                     bbox_to_anchor=(0.5, -0.055), title="algorithm",
+                     bbox_to_anchor=(0.5, -0.02), title="algorithm",
                      alignment="left")
-    leg.get_title().set_fontsize(9)
+    leg.get_title().set_fontsize(8)
     # Filtered to what `d` (GPU-only at n=88) actually contains: a single surviving
     # entry would say "this is JAX, GPU" when every point in the figure already is --
     # not a key, noise -- so the whole second legend is skipped in that case, not just
@@ -1754,7 +1779,7 @@ def fig_recovery_vs_G(df, out_png):
         # below the figure.
         leg2 = fig.legend(handles=[h for h, _ in bh], labels=[l for _, l in bh],
                           frameon=False, fontsize=9, ncol=3, loc="lower center",
-                          bbox_to_anchor=(0.5, -0.145), title="backend", alignment="left")
+                          bbox_to_anchor=(0.5, -0.15), title="backend", alignment="left")
         leg2.get_title().set_fontsize(9)
         extra_artists.append(leg2)
     # No second tight_layout: it would undo the rect reserved for the algorithm key.
