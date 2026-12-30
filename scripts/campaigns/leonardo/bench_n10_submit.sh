@@ -26,12 +26,12 @@
 # failure mode, so there is no baseline to reproduce here. Pass EXACT=1 if you want it
 # anyway (same mechanics as the n88 script, G=0.5 only).
 #
-# Usage:  (account EUHPC_B40_021 is the default, see config.sh)
-#         ./bench_n10_submit.sh FC FCD      # both statistics (the full matrix)
+# Usage:  (account Sis26_piasini is the default, see config.sh)
+#         ./bench_n10_submit.sh FC FCD      # both statistics, full 9-point G grid (default)
 #         DRY=1 ./bench_n10_submit.sh FC FCD                    # preview, no sbatch
-#         GS="0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9" ./bench_n10_submit.sh FC FCD
-#           # the clean 9-point grid this script was written for (not the default below,
-#           # which only matches bench_n88_submit.sh's old 4-point default for parity)
+#         GS="0.0 0.1 ... 1.0" OUT_SUFFIX=_grid11 ./bench_n10_submit.sh FC FCD
+#           # override the default grid/output dir; OUT_SUFFIX always defaults to _grid9
+#           # so a bare run never collides with an earlier campaign's output directory.
 #         ONLY=smc ./bench_n10_submit.sh FC # just the SMC arm (or ONLY=mcmc)
 #         DEP=afterany:123 ./bench_n10_submit.sh FC
 #         T_END=300000 ./bench_n10_submit.sh FC FCD   # see bench_n88_submit.sh for the
@@ -41,10 +41,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/config.sh"
 
 if [ $# -eq 0 ]; then STATS=(FC FCD); else STATS=("$@"); fi
-IFS=' ' read -r -a GS <<< "${GS:-0.2 0.33 0.5 0.7}"
+# Default grid is the clean 9-point 0.1-0.9 sweep (2026-12-30), replacing the old
+# 4-point {0.2, 0.33, 0.5, 0.7} set rather than topping it up -- override via GS.
+IFS=' ' read -r -a GS <<< "${GS:-0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9}"
 BATCHES=(64 256 1024 4096)
 T_END="${T_END:-30000}"
-SUFFIX="${OUT_SUFFIX:-}"
+SUFFIX="${OUT_SUFFIX:-_grid9}"
 OUT="$LEO_RESULTS/bench_n10_leonardo${SUFFIX}"            # adaptive SMC + all MCMC
 OUT_EXACT="$LEO_RESULTS/bench_n10_leonardo_fixedstep${SUFFIX}"
 mkdir -p "$OUT/logs" "$OUT_EXACT/logs"

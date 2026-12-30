@@ -25,15 +25,17 @@
 # SLICE IS ABSENT, as at UGent: at rwmh's 1000/1000 budget it costs ~64 h per batch size
 # at 88 nodes. Report its absence as a result about the sampler.
 #
-# Usage:  (account EUHPC_B40_021 is the default, see config.sh)
-#         ./bench_n88_submit.sh FC FCD      # both statistics (the full matrix)
+# Usage:  (account Sis26_piasini is the default, see config.sh)
+#         ./bench_n88_submit.sh FC FCD      # both statistics, full 9-point G grid (default)
 #         DRY=1 ./bench_n88_submit.sh FC FCD
 #         EXACT=0 ./bench_n88_submit.sh FCD # skip the fixed-step control
 #         ONLY=smc ./bench_n88_submit.sh FC # just the SMC arm (or ONLY=mcmc)
 #         DEP=afterany:123 ./bench_n88_submit.sh FC
 #
-#         GS="0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0" OUT_SUFFIX=_grid11 \
-#           ./bench_n88_submit.sh FC FCD     # finer/coarser G grid, own results dir
+#         GS="0.0 0.1 ... 1.0" OUT_SUFFIX=_grid11 ./bench_n88_submit.sh FC FCD
+#           # override the default grid/output dir (e.g. finer/coarser G); OUT_SUFFIX
+#           # always defaults to _grid9 (the 0.1-0.9 default grid's own results dir) so a
+#           # bare run never collides with an earlier campaign's output directory.
 #         T_END=300000 ./bench_n88_submit.sh FC FCD
 #           # longer horizon. Cost scales ~linearly with T_END (measured: a 10x horizon
 #           # is ~10x wall-clock for one forward pass). At T_END=300000 the scaled mcmc
@@ -48,10 +50,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/config.sh"
 
 if [ $# -eq 0 ]; then STATS=(FC FCD); else STATS=("$@"); fi
-IFS=' ' read -r -a GS <<< "${GS:-0.2 0.33 0.5 0.7}"
+# Default grid is the clean 9-point 0.1-0.9 sweep (2026-12-30), replacing the old
+# 4-point {0.2, 0.33, 0.5, 0.7} set rather than topping it up -- override via GS.
+IFS=' ' read -r -a GS <<< "${GS:-0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9}"
 BATCHES=(64 256 1024 4096)
 T_END="${T_END:-30000}"
-SUFFIX="${OUT_SUFFIX:-}"
+SUFFIX="${OUT_SUFFIX:-_grid9}"
 OUT="$LEO_RESULTS/bench_n88_leonardo${SUFFIX}"            # adaptive SMC + all MCMC
 OUT_EXACT="$LEO_RESULTS/bench_n88_leonardo_fixedstep${SUFFIX}"
 mkdir -p "$OUT/logs" "$OUT_EXACT/logs"

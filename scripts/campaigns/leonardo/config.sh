@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Shared settings for every Leonardo driver in this directory. Sourced, not run.
 #
-# Everything cluster-specific lives here so it is set once. The account is the EuroHPC
-# project EUHPC_B40_021 -- NOT Sis25_piasini, which the old scripts hardcoded. Override
-# only if hours move to another project; `saldo -b` on a login node lists the accounts
-# and their remaining hours.
+# Everything cluster-specific lives here so it is set once. The account is now
+# Sis26_piasini (switched 2026-12-30 -- was the EuroHPC project EUHPC_B40_021, before that
+# Sis25_piasini). Override only if hours move to another project again; `saldo -b` on a
+# login node lists the accounts and their remaining hours.
 #
-#   export LEO_ACCOUNT=...                  # default EUHPC_B40_021
+#   export LEO_ACCOUNT=...                  # default Sis26_piasini
 #   export LEO_PARTITION=boost_usr_prod     # default; check `sinfo -s`
 #   export LEO_QOS=...                      # optional, e.g. a longer-walltime QOS
 #   export LEO_MAXH=24                      # walltime cap of that partition/QOS, hours
 
-LEO_ACCOUNT="${LEO_ACCOUNT:-EUHPC_B40_021}"
+LEO_ACCOUNT="${LEO_ACCOUNT:-Sis26_piasini}"
 LEO_PARTITION="${LEO_PARTITION:-boost_usr_prod}"
 LEO_QOS="${LEO_QOS:-}"
 LEO_MAXH="${LEO_MAXH:-24}"
@@ -20,9 +20,13 @@ LEO_GPU_MEM="${LEO_GPU_MEM:-120G}"     # host RAM per 1-GPU job
 LEO_HOME="${LEO_HOME:-/leonardo/home/userexternal/mpaolett}"
 GSOC_REPO="${GSOC_REPO:-$LEO_HOME/GSoC_T3.3_inference}"
 # Code runs from the $HOME clone (the one wired to GitHub). Results go to a personal
-# folder in the project's $WORK, which has the space $HOME lacks. $WORK is shared with
-# the other EUHPC_B40_021 members -- and $WORK/GSoC_T3.3_inference is SOMEONE ELSE'S
-# clone (git reports dubious ownership), so never write into or run from it.
+# folder in the project's $WORK, which has the space $HOME lacks. $WORK is a per-project
+# path (CINECA resolves it from the active account), so switching LEO_ACCOUNT to
+# Sis26_piasini likely changes what $WORK points to as well -- VERIFY this on first use
+# after the account switch (`echo $WORK` on a login node) rather than assuming it still
+# lands under the old EUHPC_B40_021 allocation. The EUHPC_B40_021 $WORK was shared with
+# other project members and its GSoC_T3.3_inference clone was SOMEONE ELSE'S (git reports
+# dubious ownership) -- check the same before writing/running under the new account too.
 LEO_RESULTS="${LEO_RESULTS:-${WORK:+$WORK/mpaolett/results}}"
 LEO_RESULTS="${LEO_RESULTS:-$LEO_HOME/results}"     # fallback if $WORK is unset
 

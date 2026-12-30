@@ -2,7 +2,7 @@
 # Submit one 88-node SBC campaign on Leonardo: a 200-replicate array (100 smc_lik +
 # 100 smc_abc) plus the aggregation pass that depends on it.
 #
-# Usage:  (account EUHPC_B40_021 is the default, see config.sh)
+# Usage:  (account Sis26_piasini is the default, see config.sh)
 #         ./sbc_n88_submit.sh FC 1d [concurrency]  # NEW: FC has never been SBC-tested
 #         ./sbc_n88_submit.sh FC 2d
 #         ./sbc_n88_submit.sh FCD 1d               # repeat of UGent sbc_n88_1d_FCD_adapt
