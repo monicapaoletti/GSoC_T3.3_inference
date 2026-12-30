@@ -80,6 +80,7 @@ if [ "$T_END" != "30000" ]; then
 fi
 
 SUBMITTED=""
+FAILED=""
 submit () {          # submit <name> <hours> <outdir> <run_gpu_pool args...>
   local name="$1" hours; hours=$(leo_hours "$2"); local out="$3"; shift 3
   local dep=(); [ -n "${DEP:-}" ] && dep=(--dependency="$DEP")
@@ -87,12 +88,29 @@ submit () {          # submit <name> <hours> <outdir> <run_gpu_pool args...>
 cd $GSOC_REPO/scripts/functions
 python run_gpu_pool.py $* --SC_size 88 --t_end $T_END --gpu_only --gpu_concurrency 1 --results_dir $out"
   if [ -n "${DRY:-}" ]; then echo "[dry] ${name} (${hours}h) -> ${out##*/}: $*"; return; fi
-  local id
-  id=$(sbatch --parsable "${dep[@]}" "${FLAGS[@]}" --job-name="$name" \
-         --time="${hours}:00:00" --output="$out/logs/${name}-%j.out" \
-         --wrap="$cmd" | cut -d';' -f1)
+  # sbatch occasionally times out talking to slurmctld ("Socket timed out on send/recv
+  # operation") when ~180 jobs are submitted back to back -- transient control-plane
+  # congestion, not a problem with the job itself (seen 2026-12-30: 8/182 and 27/180
+  # submitted before one such hiccup, under set -e, silently killed the rest of each run).
+  # Retry with backoff instead, and keep going on the rest of the grid if a cell still
+  # can't get through after 5 tries.
+  local id="" try err
+  for try in 1 2 3 4 5; do
+    id=$(sbatch --parsable "${dep[@]}" "${FLAGS[@]}" --job-name="$name" \
+           --time="${hours}:00:00" --output="$out/logs/${name}-%j.out" \
+           --wrap="$cmd" 2>"/tmp/sbatch_err_$$_${try}" | cut -d';' -f1) && break
+    err=$(cat "/tmp/sbatch_err_$$_${try}" 2>/dev/null); rm -f "/tmp/sbatch_err_$$_${try}"
+    echo "[retry ${try}/5] $name: ${err:-sbatch failed}" >&2
+    id=""; sleep "$((try * 3))"
+  done
+  if [ -z "$id" ]; then
+    echo "[FAILED] $name -- gave up after 5 attempts, not submitted" >&2
+    FAILED="${FAILED:+$FAILED }$name"
+    return 0
+  fi
   SUBMITTED="${SUBMITTED:+$SUBMITTED:}$id"
   echo "[submit] $id  $name"
+  sleep 0.4     # pace submissions so slurmctld isn't hit with ~180 requests back to back
 }
 
 for STAT in "${STATS[@]}"; do
@@ -121,3 +139,10 @@ for STAT in "${STATS[@]}"; do
 done
 echo "[submit] out_dir: $OUT  (control: $OUT_EXACT)"
 echo "JOBIDS=$SUBMITTED"
+if [ -n "$FAILED" ]; then
+  n=$(wc -w <<< "$FAILED")
+  echo "[warn] ${n} job(s) never got submitted after 5 retries each -- resubmit just these:" >&2
+  tr ' ' '\n' <<< "$FAILED" >&2
+  echo "FAILED=$FAILED"
+  exit 1
+fi
