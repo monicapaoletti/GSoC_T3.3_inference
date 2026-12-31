@@ -716,6 +716,7 @@ def main():
         _fwd0 = forward_fn
         forward_fn = lambda G, _f=_fwd0: (_f(G) - _mu_j) / _sd_j
         _std = (_mu_j, _sd_j)
+        FC_obs_flat = (jnp.asarray(FC_obs_flat) - _mu_j) / _sd_j
     else:
         _std = None
     # Noise-keyed forward for --abc_fresh_noise, standardised exactly like forward_fn.
@@ -728,7 +729,6 @@ def main():
                               keyed=True)
         forward_keyed = (_fk if _std is None else
                          (lambda G, k, _f=_fk, _m=_std[0], _s=_std[1]: (_f(G, k) - _m) / _s))
-        FC_obs_flat = (jnp.asarray(FC_obs_flat) - _mu_j) / _sd_j
 
     # --- optional observation noise: make the synthetic observed a real draw from
     # the model (N(0, obs_err)); needed for honest calibration. ---

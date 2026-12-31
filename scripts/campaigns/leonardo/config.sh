@@ -20,13 +20,14 @@ LEO_GPU_MEM="${LEO_GPU_MEM:-120G}"     # host RAM per 1-GPU job
 LEO_HOME="${LEO_HOME:-/leonardo/home/userexternal/mpaolett}"
 GSOC_REPO="${GSOC_REPO:-$LEO_HOME/GSoC_T3.3_inference}"
 # Code runs from the $HOME clone (the one wired to GitHub). Results go to a personal
-# folder in the project's $WORK, which has the space $HOME lacks. $WORK is a per-project
-# path (CINECA resolves it from the active account), so switching LEO_ACCOUNT to
-# Sis26_piasini likely changes what $WORK points to as well -- VERIFY this on first use
-# after the account switch (`echo $WORK` on a login node) rather than assuming it still
-# lands under the old EUHPC_B40_021 allocation. The EUHPC_B40_021 $WORK was shared with
-# other project members and its GSoC_T3.3_inference clone was SOMEONE ELSE'S (git reports
-# dubious ownership) -- check the same before writing/running under the new account too.
+# folder in the project's $WORK, which has the space $HOME lacks. CONFIRMED 2026-12-30:
+# $WORK is tied to the filesystem allocation (/leonardo_work/EUHPC_B40_021), NOT to
+# whichever --account a job bills under -- it did NOT move when LEO_ACCOUNT switched to
+# Sis26_piasini, and still resolves/is writable even though that project has expired.
+# Cosmetic only: new jobs bill Sis26_piasini but their output still sits under the old
+# project's path. The EUHPC_B40_021 $WORK was shared with other project members and its
+# GSoC_T3.3_inference clone was SOMEONE ELSE'S (git reports dubious ownership) -- still
+# true, still never write into or run from it.
 LEO_RESULTS="${LEO_RESULTS:-${WORK:+$WORK/mpaolett/results}}"
 LEO_RESULTS="${LEO_RESULTS:-$LEO_HOME/results}"     # fallback if $WORK is unset
 
