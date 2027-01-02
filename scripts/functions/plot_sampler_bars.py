@@ -61,7 +61,9 @@ def main():
 
     paper_style.use()
     fig, axes = plt.subplots(2, 2, figsize=paper_style.grid_figsize(2, 2, 1.0, 0.86))
-    for ax, (col, title, logy, hint) in zip(axes.ravel(), METRICS):
+    # Horizontal value labels fit up to six bars; beyond that they collide and go vertical.
+    flat = len(items) <= 6
+    for k, (ax, (col, title, logy, hint)) in enumerate(zip(axes.ravel(), METRICS)):
         vals = []
         for (_, _), r in items:
             v = (num(r["runtime_sec"]) / 60.0 if col == "runtime_min"
@@ -80,10 +82,18 @@ def main():
                             xytext=(0, 2), ha="center", fontsize=7, color=paper_style.INK2)
                 continue
             ax.annotate(f"{v:.3g}", (xi, v), textcoords="offset points", xytext=(0, 2),
-                        ha="center", fontsize=7, rotation=90, color=paper_style.INK2)
+                        ha="center", fontsize=7, rotation=0 if flat else 90,
+                        color=paper_style.INK2)
         ax.set_title(title + (f"\n({hint})" if hint else ""), pad=6, fontsize=9.5)
         ax.set_xticks(x)
-        ax.set_xticklabels(labels, rotation=90, fontsize=8)
+        if flat:
+            # Two-line names; only the bottom row carries them, the order is shared.
+            ax.set_xticklabels([l.replace("smc_abc_demc", "smc_abc\n_demc") for l in labels]
+                               if k >= 2 else [], fontsize=7.5)
+        else:
+            ax.set_xticklabels(labels, rotation=90, fontsize=8)
+        ax.text(0.0, 1.06, f"({chr(97 + k)})", transform=ax.transAxes, fontsize=9.5,
+                fontweight="bold", ha="left", va="bottom")
         ax.grid(True, axis="y", zorder=0); ax.grid(False, axis="x")
         ax.margins(y=0.30)
         lo, hi = ax.get_ylim()

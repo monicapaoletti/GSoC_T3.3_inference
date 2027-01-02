@@ -707,7 +707,25 @@ def _samplers_present(d):
            [s for s in sorted(present - set(SAMPLER_ORDER))]
 
 
-def _shared_legend(fig, axes, extra=None, ncol=None, fontsize=None):
+def _panel_letters(axes):
+    """(a), (b), ... above the left end of each panel; none on a single panel."""
+    if len(axes) < 2:
+        return
+    for i, ax in enumerate(axes):
+        ax.text(0.0, 1.03, f"({chr(97 + i)})", transform=ax.transAxes, fontsize=9.5,
+                fontweight="bold", ha="left", va="bottom")
+
+
+def _plain_log_minutes(ax):
+    """Label a log minutes axis at 1-2-5 steps: with under two decades shown, the
+    default locator labels 10^2 alone and the reader cannot tell 35 min from 300."""
+    from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
+    ax.xaxis.set_major_locator(LogLocator(base=10, subs=(1, 2, 5)))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    ax.xaxis.set_minor_formatter(NullFormatter())
+
+
+def _shared_legend(fig, axes, extra=None, ncol=None, fontsize=None, **kw):
     """Legend built from EVERY panel, ordered by SAMPLER_ORDER.
 
     Taking handles from the first panel alone silently drops any series absent there --
@@ -752,7 +770,8 @@ def _shared_legend(fig, axes, extra=None, ncol=None, fontsize=None):
     # wrap inside the text width, so the saved image stays the size it was authored at.
     fig.legend(handles, labels, loc="lower center",
                ncol=min(ncol or 3, len(labels)),
-               fontsize=fontsize, frameon=False, bbox_to_anchor=(0.5, -0.02))
+               fontsize=fontsize, frameon=False,
+               bbox_to_anchor=kw.pop("anchor", (0.5, -0.02)), **kw)
 
 
 def _facet_axes(nrow=2, ncol=2, size=None, panel_aspect=0.82):
@@ -840,7 +859,10 @@ def fig_accuracy_vs_cost(df, out_png, G=None):
     # treated as the bottom row, so it stripped the x tick labels and the axis title off
     # the panels that actually had data. Four combos still give exactly the old 2x2.
     _nrow, _ncol = (2, 2) if len(combos) > 2 else (1, max(len(combos), 1))
-    fig, axes = _facet_axes(_nrow, _ncol, size=(4.1, 3.5) if G is not None else (5.2, 4.1))
+    # Two panels instead of four leave room for taller ones: a flat panel compresses |dG|,
+    # the axis the figure is about.
+    _two = len(combos) <= 2
+    fig, axes = _facet_axes(_nrow, _ncol, panel_aspect=1.05 if _two else 0.82)
     for ax, (stat, plat) in zip(axes, combos):
         sub = d[(d["which_stat"] == stat) & (d["platform"] == plat)]
         # Samplers whose cost is set by the same budget land on the SAME wall-clock: on
@@ -854,12 +876,18 @@ def fig_accuracy_vs_cost(df, out_png, G=None):
             g = sub[sub["sampler"] == samp]
             if g.empty:
                 continue
-            fac = 1.03 ** (i - (len(pres) - 1) / 2.0)
+            # A wider step when one panel pools many couplings (9 G* x 5 samplers): at 3%
+            # the stacks hide one another. At 5% the outermost sit 10% off their true time,
+            # far below the ~8x cost gap shown. Stated in the caption.
+            fac = (1.05 if n_G > 4 else 1.03) ** (i - (len(pres) - 1) / 2.0)
             c = _hue(samp, colors)
             faded = samp in FADED
             for (fw, _p), gg in g.groupby(["framework", "platform"], dropna=False):
                 st = _backend_style(fw, plat)
                 st = {k: (c if v is None else v) for k, v in st.items()}
+                if n_G > 4:
+                    st["ms"] = st["ms"] * 0.72
+                    st["markeredgewidth"] = st["markeredgewidth"] * 0.6
                 lab = _series_label(samp, fw)
                 x = gg["runtime_sec"].astype(float) / 60.0 * fac
                 y = gg["abs_err"].astype(float)
@@ -882,6 +910,7 @@ def fig_accuracy_vs_cost(df, out_png, G=None):
         ax.set_visible(False)
     for ax in axes[:len(combos)]:
         ax.set_xlabel("wall-clock per cell (min)")
+        _plain_log_minutes(ax)
         ax.set_ylabel(r"$|\Delta G|$")
     for ax in axes[:len(combos)]:
         ax.label_outer()
@@ -899,9 +928,10 @@ def fig_accuracy_vs_cost(df, out_png, G=None):
     # "this is JAX, GPU" when every point in the figure already is -- not a key, noise.
     bh = _backend_legend_handles(d)
     _shared_legend(fig, axes[:len(combos)], extra=bh if len(bh) > 1 else None,
-                   ncol=3 if G is not None else None,
-                   fontsize=9 if G is not None else None)
-    fig.tight_layout(rect=(0, 0.21, 1, 1))
+                   ncol=5 if _two else 3, fontsize=8.5 if _two else 9,
+                   **(dict(handlelength=1.6, columnspacing=1.2) if _two else {}))
+    _panel_letters(axes[:len(combos)])
+    fig.tight_layout(rect=(0, 0.07 if _two else 0.21, 1, 1))
     fig.savefig(out_png, dpi=300, bbox_inches="tight"); plt.close(fig)
     print(f"wrote {out_png} ({len(d)} cells"
           + (f", G*={_fmt(float(G), 2)}" if G is not None else f", {n_G} G* pooled") + ")")
@@ -934,7 +964,8 @@ def fig_calibration(df, out_png, G=None):
         print("(calibration figure skipped: no data)"); return
     d["sd_plot"] = d["G_sd"].clip(lower=_SD_FLOOR)
     d["floored"] = d["G_sd"] < _SD_FLOOR
-    lo = min(d["abs_err"].min(), d["sd_plot"].min()) * 0.5
+    # Room below the floor for the upper-limit arrows, which extend to 0.45x their value.
+    lo = min(d["abs_err"].min(), d["sd_plot"].min() * (0.3 if d["floored"].any() else 1)) * 0.5
     hi = max(d["abs_err"].max(), d["sd_plot"].max()) * 2.0
     if G is not None:
         d = d[np.isclose(d["G_true"].astype(float), float(G))]
@@ -955,7 +986,9 @@ def fig_calibration(df, out_png, G=None):
     # Bigger canvas than the shared 0.82 default (smaller, correctly-proportioned labels
     # on a taller, more legible figure): this is the main-text copy readers spend the
     # most time on, unlike the per-coupling supplement copies.
-    fig, axes = _facet_axes(_nrow, _ncol, panel_aspect=0.82 if G is not None else 1.0)
+    _two = len(combos) <= 2
+    _many = d["G_true"].nunique() > 4
+    fig, axes = _facet_axes(_nrow, _ncol, panel_aspect=1.0 if (G is None or _two) else 0.82)
     for ax, (stat, plat) in zip(axes, combos):
         sub = d[(d["which_stat"] == stat) & (d["platform"] == plat)]
         ax.plot([lo, hi], [lo, hi], "-", color="#999999", lw=1.2, zorder=1)
@@ -971,6 +1004,9 @@ def fig_calibration(df, out_png, G=None):
                     if gg.empty:
                         continue
                     st = {k: (_c if v is None else v) for k, v in st0.items()}
+                    if _many:
+                        st["ms"] = st["ms"] * 0.72
+                        st["markeredgewidth"] = st["markeredgewidth"] * 0.6
                     if floored:
                         # UPPER-LIMIT CARET, not a hollow marker. Hollowing the marker was
                         # wrong twice over: every floored cell so far is PyMC, drawn as a
@@ -999,9 +1035,9 @@ def fig_calibration(df, out_png, G=None):
         ax.grid(True, which="both", ls=":", alpha=0.4)
         for sp in ("top", "right"):
             ax.spines[sp].set_visible(False)
-    axes[0].annotate("posterior covers its error", xy=(0.05, 0.90),
+    axes[0].annotate("posterior covers its error", xy=(0.05, 0.90 if G is None else 0.82),
                      xycoords="axes fraction", fontsize=8.5, color="#555555")
-    axes[0].annotate("confidently wrong", xy=(0.42, 0.06),
+    axes[0].annotate("confidently wrong", xy=(0.97, 0.05), ha="right",
                      xycoords="axes fraction", fontsize=8.5, color="#555555")
     for ax in axes[len(combos):]:
         ax.set_visible(False)
@@ -1017,8 +1053,10 @@ def fig_calibration(df, out_png, G=None):
     bh = _backend_legend_handles(d)
     _shared_legend(fig, axes[:len(combos)],
                    extra=(bh if len(bh) > 1 else [])
-                         + [(proxy, "sd below reporting precision")],
+                         + ([(proxy, "sd below reporting precision")]
+                            if d["floored"].any() else []),
                    ncol=3, fontsize=9)
+    _panel_letters(axes[:len(combos)])
     if G is not None:
         axes[0].text(0.02, 0.98, rf"$G^\star={_fmt(float(G), 2)}$",
                      transform=axes[0].transAxes, fontsize=9.5, color="#555555",
@@ -1027,7 +1065,7 @@ def fig_calibration(df, out_png, G=None):
     # supplement copies (see _facet_axes call above), so the same RESERVED FRACTION is
     # now more absolute inches than the ~4 rows of legend need -- 0.17 keeps roughly the
     # same inches reserved as 0.21 did at the old, shorter aspect.
-    fig.tight_layout(rect=(0, 0.21 if G is not None else 0.13, 1, 1))
+    fig.tight_layout(rect=(0, 0.13 if (G is None or _two) else 0.21, 1, 1))
     fig.savefig(out_png, dpi=300, bbox_inches="tight"); plt.close(fig)
     n_f = int(d["floored"].sum())
     print(f"wrote {out_png} ({len(d)} cells, {n_f} with sd below {_SD_FLOOR} marked as upper limits"
@@ -1674,6 +1712,14 @@ def fig_recovery_vs_G(df, out_png):
 
     gs = sorted(d["G_true"].dropna().astype(float).unique())
     lim = (min(gs) - 0.08, max(gs) + 0.12)
+    # The estimate axis runs past the truth axis when estimates do, up to YCAP: the FCD
+    # cells at high G* sit at 1.0-1.4 and were previously cut off with only a line leaving
+    # the panel to show for it. Anything beyond YCAP (unconverged chains, up to ~7) is
+    # drawn as an arrowhead on the top edge rather than dropped.
+    YCAP = 1.6
+    _ymax = float(d[ycol].max())
+    ylim = (lim[0], lim[1] if _ymax <= lim[1] else min(YCAP, _ymax + 0.1))
+    off_any = False
     for ax, (stat, plat) in zip(axes, combos):
         # identity: perfect recovery. Distance from it IS the error, to scale.
         ax.plot(lim, lim, "-", color="#999999", lw=1.2, zorder=1)
@@ -1714,17 +1760,30 @@ def fig_recovery_vs_G(df, out_png):
             st = {k: (_c if v is None else v) for k, v in st.items()}
             st["ms"] = max(5.5, st.get("ms", 6) - 2)
             faded = samp in FADED
-            ax.plot(g["G_true"].astype(float) + dx, g[ycol].astype(float),
+            _x = g["G_true"].astype(float) + dx
+            _y = g[ycol].astype(float)
+            _off = _y > ylim[1]
+            if _off.any():
+                off_any = True
+                ax.plot(_x[_off], [ylim[1] - 0.02 * (ylim[1] - ylim[0])] * int(_off.sum()),
+                        linestyle="none", marker="^", ms=6, color=_c, zorder=5,
+                        markeredgecolor="white", markeredgewidth=0.6, clip_on=False)
+            # NaN breaks the line at an off-scale cell, so no segment points at a value
+            # the panel does not show.
+            ax.plot(_x, _y.where(~_off),
                     "--" if faded else "-",
                     color=_c, lw=1.6 if faded else 1.8,
                     alpha=0.45 if faded else 0.95,
                     zorder=2 if faded else 3,
                     label=_series_label(samp, fw), **st)
         ax.set_title(f"{stat}, {plat.upper()}", fontsize=8.5)
-        ax.set_xlim(*lim); ax.set_ylim(*lim)
-        ax.set_xticks(gs); ax.set_yticks(gs)
+        ax.set_xlim(*lim); ax.set_ylim(*ylim)
+        ax.set_xticks(gs)
+        ax.set_yticks(gs if len(gs) <= 4 and ylim[1] == lim[1]
+                      else np.arange(0.2, ylim[1], 0.2))
         ax.tick_params(labelsize=8.0)
-        ax.set_aspect("equal", adjustable="box")
+        if ylim == lim:
+            ax.set_aspect("equal", adjustable="box")
         ax.grid(True, ls=":", alpha=0.4)
         for s in ("top", "right"):
             ax.spines[s].set_visible(False)
@@ -1751,21 +1810,23 @@ def fig_recovery_vs_G(df, out_png):
             for s in _samplers_present(d) if s in FADED]
     # tight_layout first, then place both legends against the finished geometry: called
     # the other way round the algorithm key lands on top of the "true G*" x-label.
-    for _ax in axes[:len(combos)]:
+    for _ax in axes[:1]:                     # sharex: one pass sets every panel
         _t = [t for t in _ax.get_xticks() if _ax.get_xlim()[0] <= t <= _ax.get_xlim()[1]]
-        if len(_t) > 2:                      # keep the ends only; the rest collided
-            _ax.set_xticks([_t[0], _t[-1]])
+        if len(_t) > 4:                      # every other one; adjacent labels collide
+            _ax.set_xticks(_t[::2])
+    _panel_letters(axes[:len(combos)])
     # Reserved band shrunk from 0.16/-0.055/-0.145: the bigger canvas (see above) turned
     # that same fraction into much more absolute white space between the axes and the
     # legend than a single text row needs.
     # w_pad pulls the panels themselves together -- tight_layout's default padding was
     # tuned for the old, flatter panels and left a visible gap between the two squares.
-    fig.tight_layout(rect=(0, 0.13, 1, 1), w_pad=0.3)
-    leg = fig.legend(handles=alg, frameon=False, fontsize=8,
-                     ncol=min(4, len(alg)), loc="lower center",
-                     bbox_to_anchor=(0.5, -0.02), title="algorithm",
-                     alignment="left")
-    leg.get_title().set_fontsize(8)
+    if off_any:
+        alg.append(Line2D([], [], linestyle="none", marker="^", ms=6, color="#777777",
+                          label=f"off scale (> {ylim[1]:.1f})"))
+    fig.tight_layout(rect=(0, 0.08, 1, 1), w_pad=1.0)
+    leg = fig.legend(handles=alg, frameon=False, fontsize=8.5, ncol=min(6, len(alg)),
+                     loc="lower center", bbox_to_anchor=(0.5, 0.0),
+                     handlelength=1.5, columnspacing=1.0, handletextpad=0.5)
     # Filtered to what `d` (GPU-only at n=88) actually contains: a single surviving
     # entry would say "this is JAX, GPU" when every point in the figure already is --
     # not a key, noise -- so the whole second legend is skipped in that case, not just

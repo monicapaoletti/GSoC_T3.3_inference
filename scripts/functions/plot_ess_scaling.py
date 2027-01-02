@@ -131,7 +131,7 @@ def main():
     stats = [s for s in ("FC", "FCD") if (df["which_stat"] == s).any()]
     paper_style.use()
     fig, axes = plt.subplots(1, len(stats),
-                             figsize=paper_style.grid_figsize(1, len(stats), 1.0, 1.15),
+                             figsize=paper_style.grid_figsize(1, len(stats), 1.0, 1.0),
                              sharey=True)
     axes = np.atleast_1d(axes)
 
@@ -289,9 +289,16 @@ def main():
     # afterwards fights tight_layout and the key lands on top of the x labels. Three
     # columns keep the row inside the text width, so bbox_inches="tight" does not widen
     # the saved image and the figure is never rescaled.
-    fig.tight_layout(rect=(0, 0.26, 1, 1))
-    fig.legend(handles=alg + plat, frameon=False, fontsize=9.5, loc="lower center",
-               ncol=3, bbox_to_anchor=(0.5, 0.0))
+    if len(stats) > 1:
+        for i, ax in enumerate(axes):
+            ax.text(0.0, 1.03, f"({chr(97 + i)})", transform=ax.transAxes, fontsize=9.5,
+                    fontweight="bold", ha="left", va="bottom")
+    # Five algorithms and no backend key (GPU-only data) fit on one row.
+    one_row = len(alg + plat) <= 5
+    fig.tight_layout(rect=(0, 0.09 if one_row else 0.26, 1, 1))
+    fig.legend(handles=alg + plat, frameon=False, fontsize=8.5 if one_row else 9.5,
+               loc="lower center", ncol=5 if one_row else 3, bbox_to_anchor=(0.5, 0.0),
+               **(dict(handlelength=1.6, columnspacing=1.2) if one_row else {}))
 
     for d_ in args.out:
         os.makedirs(d_, exist_ok=True)

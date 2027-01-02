@@ -52,12 +52,15 @@ OUT_EXACT="$LEO_RESULTS/bench_n10_leonardo_fixedstep${SUFFIX}"
 mkdir -p "$OUT/logs" "$OUT_EXACT/logs"
 mapfile -t FLAGS < <(leo_sbatch_flags)
 
-# Walltime asks below (3h/2h/1h) are set at T_END=30000 from doslis-measured runtimes
+# Walltime asks below (originally 3h/2h/1h) are set at T_END=30000 from doslis-measured runtimes
 # (master_results.csv core grid, SC_size=10): worst observed MCMC cell ~2.0h, worst SMC
 # cell ~0.7h, with margin. Same scaling/abort behaviour as bench_n88_submit.sh.
 RATIO=$(awk -v t="$T_END" 'BEGIN{printf "%.6f", t/30000}')
 scale_hours () { awk -v b="$1" -v r="$RATIO" 'BEGIN{v=b*r; h=(v==int(v))?v:int(v)+1; print (h<1)?1:h}'; }
-MCMC_H=$(scale_hours 3); SMC_H=$(scale_hours 2); SMCDEMC_H=$(scale_hours 1)
+# Raised 2027-01-02 from 3/2/1: on Leonardo an n=10 SMC point takes ~27 min at ANY batch
+# width, so 8 of them (smc) and 4 (smc_demc) never fitted and all 36 SMC jobs timed out;
+# MCMC points ran up to 2.9 h. bench_n10_fill_smc.sh fills the cells that were lost.
+MCMC_H=$(scale_hours 5); SMC_H=$(scale_hours 6); SMCDEMC_H=$(scale_hours 3)
 if [ "$T_END" != "30000" ]; then
   echo "[t_end] ${T_END} = ${RATIO}x of 30000 -> asks: mcmc ${MCMC_H}h, smc ${SMC_H}h, smc_demc ${SMCDEMC_H}h (cap ${LEO_MAXH}h)" >&2
   if { [ "$MCMC_H" -gt "$LEO_MAXH" ] || [ "$SMC_H" -gt "$LEO_MAXH" ]; } && [ "${FORCE:-0}" != "1" ]; then
