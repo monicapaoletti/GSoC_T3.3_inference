@@ -106,6 +106,8 @@ def parse_args():
 
     parser.add_argument("--sampler", type=str, default="smcabc",
                     choices=["slice", "metropolis", "demetropolisz", "demetropolis", "smclik", "smcabc", "nuts", "blackjax", "numpyro"], help="Choose inference method")
+    parser.add_argument("--save_dir", type=str, default=None,
+                        help="output folder (default: results/<today>, as before)")
     parser.add_argument("--epsilon", type=float, default=10, help="epsilon parameter for smc abc algorithm")
     parser.add_argument("--threshold", type=float, default=0.5, help="threshold parameter for smc algorithm")
     parser.add_argument("--correlation_threshold", type=float, default=0.05, help="correlation_threshold parameter for smc algorithm")
@@ -461,7 +463,8 @@ def main():
     SC_size = args.SC_size
     sampler = args.sampler
     which_stat = args.which_stat.upper()
-    resultspath = utils.results_folder()
+    resultspath = args.save_dir or utils.results_folder()
+    os.makedirs(resultspath, exist_ok=True)
 
     # --- device-aware parallelism ---
     # On CPU: one chain per core via spawned processes (fast, isolated JAX each).
@@ -690,7 +693,7 @@ def main():
         # differential-evolution sampling: its chains are independent and DO run
         # one-per-core under spawn. cores=1 is kept as the least-broken option.
         with model:
-            trace_DEM = pm.sample(step=[pm.DEMetropolis()],  draws=n_samples, chains=n_chains, cores=1,
+            trace_DEM = pm.sample(step=[pm.DEMetropolis()], tune=n_warmup, draws=n_samples, chains=n_chains, cores=1,
                                 initvals={var_name: tails_5th_percentile[var_name] for var_name in my_var_names}
                                 )
         crudetime_DEM=time.time() - start_time
